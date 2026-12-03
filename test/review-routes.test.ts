@@ -111,7 +111,12 @@ test("the attendee link shows their table and takes change requests into the org
   assert.match(html, /You're sitting with Ann Lee and Cy Ong\./);
   assert.match(html, /Request a change/);
 
-  assert.equal((await post(`${origin}/me/${token}`, { text: "   " })).status, 400);
+  const empty = await post(`${origin}/me/${token}`, { text: "   " });
+  assert.equal(empty.status, 400);
+  const emptyHtml = await empty.text();
+  assert.match(emptyHtml, /<title>Error: Your table<\/title>/);
+  assert.match(emptyHtml, /<label for="request-text">What would you like changed\?<\/label>/);
+  assert.match(emptyHtml, /aria-describedby="request-hint request-error" aria-invalid="true" autofocus/);
   const r = await post(`${origin}/me/${token}`, { text: "Could I sit with Grace?" });
   assert.equal(r.status, 303);
   html = await get(origin + r.headers.get("location"));

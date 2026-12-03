@@ -74,7 +74,9 @@ test("a request that can't be met is marked not possible, with a reason required
   const [req] = store.listChangeRequests();
   const r = await post(`${base}/review/request`, { id: String(req.id), status: "not_possible", reason: " " });
   assert.match(r.headers.get("location")!, new RegExp(`\\?reason=${req.id}#request-${req.id}$`));
-  assert.match(await get(base + r.headers.get("location")!.replace(/^.*\/review/, "/review")), /Say why: the final message tells them/);
+  const withError = await get(base + r.headers.get("location")!.replace(/^.*\/review/, "/review"));
+  assert.match(withError, new RegExp(`<span class="error" id="reason-${req.id}-error">Say why: the final message tells them`));
+  assert.match(withError, new RegExp(`aria-invalid="true" aria-describedby="reason-${req.id}-error" autofocus`), "the reason box is tied to its error");
   assert.equal(store.listChangeRequests()[0].status, "open");
 
   await post(`${base}/review/request`, { id: String(req.id), status: "not_possible", reason: "Ann asked not to sit with you" });

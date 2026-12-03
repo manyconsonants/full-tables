@@ -163,3 +163,29 @@ Not done, as follow-ups:
 - **F4 in full:** prefilling earlier answers. Not done, because anyone who typed someone else's email would then see that person's answers.
 - Flagged seats are worked out from the flag text, because `planner.ts` belongs to the graph-planner session. If flags gain a person id, use that instead.
 - The detector still counts 18 "card inside a card" hits (the tinted flags inside table cards) and some single-word line breaks.
+
+## Merging main (stories 4–5 and the graph planner)
+
+On 3 Dec 2026 I merged main into this branch (b7a3976). The only conflict was the imports in `src/app.ts`, because the helpers had moved to `src/http.ts`. Main's brief wording for story 4 ("open until the review deadline") and the story 1–2 changes from this branch were both kept.
+
+I then brought the new pages in line with the review's styles:
+- **Review page** (`review-page.ts`):
+  - **"Not possible" reason box:** its error is linked (`aria-describedby`), the box is marked invalid, and it gets focus.
+  - **Move controls on each table card:** they have visible "Move … to …" labels.
+  - **Inline inputs:** they use the 3:1 border.
+  - **Request list:** it no longer re-reads itself every 15 seconds. Only a change in the count is announced, and the list isn't redrawn when nothing changed.
+  - **Requests table:** it's a labelled region you can scroll with the keyboard. On phones each request is a block, not a 3-column row that scrolled sideways.
+  - **Notices** such as "still open" and "1 request open" use the neutral box; amber stays for seating flags.
+- **Attendee page** (`review-views.ts`): the change-request box has a real label, with its hint and error linked. On an error the box is marked invalid and focused, and the page title starts "Error:".
+- **Send section** (`review-views.ts`): its warnings use the neutral notice box.
+- **Outbox** (`review-views.ts`): the table is a labelled region, and the link column has a heading (for screen readers only). Each "their page" link says whose page it is.
+- **A bug fix in `views.ts`:** the phone-width rule that hides columns 3 and 6 now applies only to the responses table. Before, it applied to every table and hid the **Request** column on the review page and **Status** on the outbox. Other tables keep their own sideways scroll.
+
+I walked the whole flow at desktop width and at 375px on a fresh seeded database, in outbox mode with no email key:
+1. Set up the event and made the plan.
+2. Sent it to 187 people.
+3. Opened an attendee link from the outbox, sent an empty request (got the linked error), then sent a real one.
+4. Swapped two people on the review page and marked the request done.
+5. Sent the final plan. The attendee page then shows "Your final table" and "Done".
+
+All 145 tests pass.

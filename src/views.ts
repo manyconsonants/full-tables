@@ -91,7 +91,8 @@ const CSS = `
   .next-steps p { margin:0; }
   .next-steps a { overflow-wrap:anywhere; }
   .go { font-weight:600; }
-  button.small { padding:3px 10px; font-size:.85rem; margin-left:6px; }
+  button.small { padding:3px 10px; font-size:.85rem; }
+  #copy-link { margin-left:6px; }
   .filter input { font:inherit; padding:6px 10px; border:1px solid var(--field-line); border-radius:6px; margin-left:8px; max-width:100%; }
   .bad { color:var(--bad); }
   .good { color:var(--good); }
@@ -128,8 +129,11 @@ const CSS = `
   @media (max-width: 560px) {
     .chip { min-height:44px; padding:8px 14px; }
     .choices { gap:8px; }
-    td:nth-child(3), th:nth-child(3), td:nth-child(6), th:nth-child(6) { display:none; }
-    .scroll { overflow-x:auto; }
+    table.responses td:nth-child(3), table.responses th:nth-child(3), table.responses td:nth-child(6), table.responses th:nth-child(6) { display:none; }
+  }
+  .scroll { overflow-x:auto; }
+  @media (min-width: 561px) {
+    .scroll:has(> table.responses) { overflow:visible; }
   }
 `;
 
@@ -204,7 +208,7 @@ export function responsesSection(count: string, responses: Response[], invitees:
     ${
       responses.length === 0
         ? `<p class="muted">No sign-ups yet.</p>`
-        : `<div class="scroll" tabindex="0" role="region" aria-label="Sign-ups"><table><thead><tr><th class="num">#</th><th>Name</th><th>Email</th><th>Sit with</th><th>Avoid</th><th>Signed up</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : `<div class="scroll" tabindex="0" role="region" aria-label="Sign-ups"><table class="responses"><thead><tr><th class="num">#</th><th>Name</th><th>Email</th><th>Sit with</th><th>Avoid</th><th>Signed up</th></tr></thead><tbody>${rows}</tbody></table></div>`
     }`;
 }
 

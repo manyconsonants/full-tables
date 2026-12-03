@@ -64,9 +64,9 @@ function requestRow(base: string, r: RequestRow, check: TableCheck, locked: bool
       </form>
       <form method="post" action="${esc(base)}/review/request" class="inline${reasonNeeded ? " has-error" : ""}">
         <input type="hidden" name="id" value="${r.id}"><input type="hidden" name="status" value="not_possible">
-        <input type="text" name="reason" maxlength="300" placeholder="Why not? They'll be told" aria-label="Why it's not possible, for ${esc(r.name)}">
+        <input type="text" name="reason" maxlength="300" placeholder="Why not? They'll be told" aria-label="Why it's not possible, for ${esc(r.name)}"${reasonNeeded ? ` aria-invalid="true" aria-describedby="reason-${r.id}-error" autofocus` : ""}>
         <button type="submit" class="secondary small">Not possible</button>
-        ${reasonNeeded ? `<span class="error">Say why: the final message tells them.</span>` : ""}
+        ${reasonNeeded ? `<span class="error" id="reason-${r.id}-error">Say why: the final message tells them.</span>` : ""}
       </form>`;
   } else if (!locked) {
     actions = `<form method="post" action="${esc(base)}/review/request" class="inline">
@@ -85,7 +85,7 @@ export function requestsSection(m: Pick<ReviewModel, "base" | "requests" | "chec
   if (m.requests.length === 0) return `<p class="muted">No change requests yet. People who are happy don't need to reply.</p>`;
   const open = m.requests.filter((r) => r.status === "open").length;
   return `<p class="muted">${plural(m.requests.length, "request")}, ${open} open.</p>
-    <div class="scroll"><table>
+    <div class="scroll" tabindex="0" role="region" aria-label="Change requests"><table class="requests">
     <thead><tr><th>When</th><th>Who</th><th>Request</th></tr></thead>
     <tbody>${m.requests.map((r) => requestRow(m.base, r, m.check, m.finalAt !== null, m.reasonNeededFor === r.id)).join("")}</tbody></table></div>`;
 }
@@ -125,7 +125,7 @@ function checkSection(m: ReviewModel): string {
     ${locked
       ? `<p class="notice">Final plan sent ${esc(when(m.finalAt!))}. Everyone has been sent their final table; there are no further rounds.</p>`
       : `${m.finalCheck.blockers.map((b) => `<p class="flag bad-flag">${esc(b)}</p>`).join("")}
-         ${m.finalCheck.warnings.map((w) => `<p class="flag">${esc(w)}</p>`).join("")}
+         ${m.finalCheck.warnings.map((w) => `<p class="notice-box">${esc(w)}</p>`).join("")}
          <form method="post" action="${esc(m.base)}/review/final" class="buttons">
            <button type="submit"${m.finalCheck.blockers.length ? " disabled" : ""}>Send final plan</button>
          </form>
@@ -142,8 +142,10 @@ function tablesSection(m: ReviewModel): string {
       const t = m.check.tables[i];
       const move = locked || seats.length === 0 ? "" : `<form method="post" action="${esc(m.base)}/review/move" class="inline move">
           <input type="hidden" name="back" value="table-${n}">
-          <select name="email" aria-label="Person at table ${n} to move">${seats.map((s) => `<option value="${esc(s.email)}">${esc(s.name)}</option>`).join("")}</select>
-          <select name="to" aria-label="Move them to">${tableOptions(m.check, [["remove", "Remove from plan"]], n)}</select>
+          <label for="move-${n}-who">Move</label>
+          <select name="email" id="move-${n}-who">${seats.map((s) => `<option value="${esc(s.email)}">${esc(s.name)}</option>`).join("")}</select>
+          <label for="move-${n}-to">to</label>
+          <select name="to" id="move-${n}-to">${tableOptions(m.check, [["remove", "Remove from plan"]], n)}</select>
           <button type="submit" class="secondary small">Move</button>
         </form>`;
       return `<section class="table-card${conflictTables.has(n) ? " conflict" : ""}" id="table-${n}">
@@ -180,7 +182,7 @@ function logSection(m: ReviewModel): string {
 
 const REVIEW_CSS = `<style>
   form.inline { display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap; margin:4px 8px 4px 0; }
-  form.inline select, form.inline input[type=text] { font:inherit; font-size:.85rem; padding:4px 6px; border:1px solid var(--line); border-radius:6px; max-width:100%; }
+  form.inline select, form.inline input[type=text] { font:inherit; font-size:.85rem; padding:4px 6px; border:1px solid var(--field-line); border-radius:6px; max-width:100%; }
   form.inline.has-error input[type=text] { border-color: var(--bad); }
   form.inline button { align-self:center; }
   button.small { padding:4px 10px; font-size:.85rem; }
@@ -189,6 +191,14 @@ const REVIEW_CSS = `<style>
   .table-card.conflict { border-color: var(--bad); }
   form.move { margin-top:8px; }
   h2.spaced { margin-top:24px; }
+  form.move label { font-size:.85rem; color:var(--muted); }
+  /* On phones, each request becomes a block instead of a three-column row. */
+  @media (max-width: 560px) {
+    table.requests thead { display:none; }
+    table.requests tr, table.requests td { display:block; }
+    table.requests td { border:0; padding:2px 0; }
+    table.requests tr { border-bottom:1px solid var(--line); padding:10px 0; }
+  }
 </style>`;
 
 export function reviewPage(m: ReviewModel): string {
@@ -200,7 +210,8 @@ export function reviewPage(m: ReviewModel): string {
   ${deliverySection(m)}
   <section>
     <h2>Change requests</h2>
-    <div id="requests" aria-live="polite">${requestsSection(m)}</div>
+    <div id="requests">${requestsSection(m)}</div>
+    <p class="sr-only" role="status" id="requests-status"></p>
   </section>
   ${tablesSection(m)}
   ${logSection(m)}`;
@@ -210,7 +221,14 @@ export function reviewPage(m: ReviewModel): string {
     if (box.contains(document.activeElement) || [...box.querySelectorAll("input[type=text]")].some((i) => i.value)) return;
     try {
       const r = await fetch(${JSON.stringify(m.base + "/review/requests")}, { cache: "no-store" });
-      if (r.ok) box.innerHTML = await r.text();
+      if (!r.ok) return;
+      const html = await r.text();
+      if (html === box.dataset.last) return;
+      box.dataset.last = html;
+      const before = (box.querySelector("p") || {}).textContent;
+      box.innerHTML = html;
+      const after = (box.querySelector("p") || {}).textContent;
+      if (after !== before) document.getElementById("requests-status").textContent = "Change requests: " + after;
     } catch {}
   }, 15000);`;
   return layout("Full tables: review", body, { script });
