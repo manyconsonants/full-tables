@@ -1,6 +1,7 @@
 import { MAX_SIT_WITH, type EventSettings, type Signup, type SettingsInput, type SignupInput } from "./core.ts";
 import type { SignupCheck } from "./matcher.ts";
 import type { Response } from "./store.ts";
+import type { Plan } from "./planner.ts";
 
 export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -43,6 +44,15 @@ const CSS = `
   th { color:var(--muted); font-weight:500; }
   .num { width:3em; color:var(--muted); }
   .when { white-space:nowrap; }
+  .amber { color:var(--amber); }
+  .bad { color:var(--bad); }
+  .good { color:var(--good); }
+  .bad-flag { background:#fdecea; border-left-color:var(--bad); }
+  .stats li { padding:3px 0; }
+  .tables { display:grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap:16px; margin-top:20px; }
+  .tables section { margin-top:0; }
+  ol.seats { margin:0 0 10px; padding-left:1.4em; }
+  .table-card .flag { font-size:.85rem; }
   @media (max-width: 560px) { td:nth-child(3), th:nth-child(3) { display:none; } }
 `;
 
@@ -116,7 +126,7 @@ export function organiserPage(m: OrganiserModel): string {
 
   <section>
     <h2>Event setup</h2>
-    ${m.isSetUp ? `<p class="muted">Sign-up form for attendees: <a href="/signup">/signup</a></p>` : `<p class="muted">Not set up yet. Choose a table size and both deadlines. The sign-up form opens once you save.</p>`}
+    ${m.isSetUp ? `<p class="muted">Sign-up form for attendees: <a href="/signup">/signup</a> · <a href="${esc(m.base)}/plan"><strong>Seating plan</strong></a></p>` :`<p class="muted">Not set up yet. Choose a table size and both deadlines. The sign-up form opens once you save.</p>`}
     <form class="grid" method="post" action="${esc(m.base)}/settings" novalidate>
       ${field("tableSize", "People per table", "number", m.form.tableSize, m.errors.tableSize, 'min="2" step="1" required')}
       ${field("signupDeadline", "Sign-up deadline", "datetime-local", m.form.signupDeadline, m.errors.signupDeadline, "required")}
@@ -138,6 +148,83 @@ export function organiserPage(m: OrganiserModel): string {
     } catch {}
   }, 15000);`;
   return layout("Full tables: organiser", body, { script });
+}
+
+// ---------- Seating plan ----------
+
+type PlanModel = {
+  base: string;
+  signupOpenUntil: string | null; // set while sign-up is still open
+  isSetUp: boolean;
+  signedUp: number;
+  saved: { createdAt: string; plan: Plan } | null;
+  changedSince: number; // sign-ups added or changed after the plan was made
+  aim: number; // e.g. 0.9
+};
+
+export function planPage(m: PlanModel): string {
+  const p = m.saved?.plan;
+  const pct = p && p.stats.askers > 0 ? Math.round((100 * p.stats.satisfied) / p.stats.askers) : null;
+
+  const controls = !m.isSetUp
+    ? `<p class="muted">Set up the event first.</p>`
+    : m.signedUp === 0
+      ? `<p class="muted">Nobody has signed up yet.</p>`
+      : `<form method="post" action="${esc(m.base)}/plan" class="buttons">
+          <button type="submit">${p ? "Make plan again" : "Make plan"}</button>
+        </form>
+        ${p ? `<p class="hint">Making it again replaces the current plan.</p>` : ""}`;
+
+  const warnings = [
+    m.signupOpenUntil
+      ? `<p class="flag">Sign-up is still open until ${esc(deadlineText(m.signupOpenUntil))}. You can make a plan to preview it, but anyone who signs up or changes their answers later won't be in it until you make it again.</p>`
+      : "",
+    p && m.changedSince > 0
+      ? `<p class="flag">${m.changedSince} sign-up${m.changedSince === 1 ? " was" : "s were"} added or changed since this plan was made. Make it again to include ${m.changedSince === 1 ? "it" : "them"}.</p>`
+      : "",
+  ].join("");
+
+  let planHtml = "";
+  if (p && m.saved) {
+    const conflicts = p.flags.filter((f) => f.kind === "avoid_conflict");
+    const summary = `
+      <ul class="plain stats">
+        <li><strong>${p.stats.people}</strong> seated at <strong>${p.stats.tables}</strong> ${p.stats.tables === 1 ? "table" : "tables"} of ${p.tableSize}${p.stats.people % p.tableSize ? ` (last table ${p.stats.people % p.tableSize})` : ""}</li>
+        <li>${
+          pct === null
+            ? "Nobody asked to sit with anyone."
+            : `<strong>${pct}%</strong> of the ${p.stats.askers} people who asked for someone sit with at least one of them <span class="muted">(aim ${Math.round(m.aim * 100)}%)</span>${pct < m.aim * 100 ? ` <span class="amber">Below the aim: look through the flagged people before sending.</span>` : ""}`
+        }</li>
+        <li>Avoid conflicts: <strong class="${p.stats.avoidConflicts > 0 ? "bad" : "good"}">${p.stats.avoidConflicts}</strong>${p.stats.avoidConflicts > 0 ? ` <span class="bad">Must be 0 before sending.</span>` : ""}</li>
+        <li class="muted">Made ${esc(when(m.saved.createdAt))} · ${p.flags.length} ${p.flags.length === 1 ? "flag" : "flags"}</li>
+      </ul>`;
+
+    const tables = p.tables
+      .map((seats, i) => {
+        const n = i + 1;
+        const flags = p.flags.filter((f) => f.tables.includes(n));
+        return `<section class="table-card" id="table-${n}">
+          <h2>Table ${n} <span class="muted">· ${seats.length} ${seats.length === 1 ? "person" : "people"}</span></h2>
+          <ol class="seats">${seats.map((s) => `<li>${esc(s.name)}</li>`).join("")}</ol>
+          ${flags.map((f) => `<p class="${f.kind === "avoid_conflict" ? "flag bad-flag" : "flag"}">${esc(f.text)}</p>`).join("")}
+        </section>`;
+      })
+      .join("");
+
+    planHtml = `
+      ${conflicts.length ? `<section>${conflicts.map((f) => `<p class="flag bad-flag">${esc(f.text)}</p>`).join("")}</section>` : ""}
+      <section>${summary}</section>
+      <div class="tables">${tables}</div>`;
+  }
+
+  const body = `
+  <p><a href="${esc(m.base)}">← Organiser page</a></p>
+  <h1>Seating plan</h1>
+  <p class="muted">${m.signedUp} signed up. Everyone gets a seat; groups stay together where they fit, and anything that couldn't be met is flagged with the reason.</p>
+  ${warnings}
+  <section>${controls}</section>
+  ${planHtml}`;
+  return layout("Full tables: seating plan", body);
 }
 
 // ---------- Attendee sign-up ----------

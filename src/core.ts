@@ -1,6 +1,8 @@
 // Pure logic with no I/O, so it can be tested directly.
 
 export const DEFAULT_TABLE_SIZE = 10;
+/** Brief: aim for 90% of people who asked to sit with at least one of them (an aim, not a floor). */
+export const PLAN_AIM = 0.9;
 
 export type EventSettings = {
   tableSize: number;

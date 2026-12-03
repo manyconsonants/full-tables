@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
   countLine,
   DEFAULT_TABLE_SIZE,
+  PLAN_AIM,
   type SettingsInput,
   type Signup,
   type SignupInput,
@@ -13,7 +14,8 @@ import {
 } from "./core.ts";
 import { type CheckSignup, hasFlags, type SignupCheck } from "./matcher.ts";
 import type { Store } from "./store.ts";
-import { organiserPage, responsesSection, signupCheckPage, signupClosedPage, signupDonePage, signupFormPage } from "./views.ts";
+import { makePlan } from "./planner.ts";
+import { organiserPage, planPage, responsesSection, signupCheckPage, signupClosedPage, signupDonePage, signupFormPage } from "./views.ts";
 
 export type AppOptions = {
   checkSignup: CheckSignup;
@@ -123,7 +125,7 @@ export function createApp(store: Store, opts: AppOptions) {
     if (url.pathname === "/" && req.method === "GET") return redirect(res, "/signup");
     if (url.pathname === "/signup") return handleSignup(req, res);
 
-    const m = url.pathname.match(/^\/organiser\/([^/]+)(\/settings|\/responses)?$/);
+    const m = url.pathname.match(/^\/organiser\/([^/]+)(\/settings|\/responses|\/plan)?$/);
     if (!m || !sameKey(m[1], store.organiserKey())) return notFound(res);
     const base = `/organiser/${m[1]}`;
     const sub = m[2] ?? "";
@@ -147,6 +149,30 @@ export function createApp(store: Store, opts: AppOptions) {
     if (req.method === "GET" && sub === "/responses") {
       const v = view();
       return send(res, 200, responsesSection(v.count, v.responses));
+    }
+
+    if (sub === "/plan" && req.method === "GET") {
+      const settings = store.getSettings();
+      const responses = store.listResponses();
+      const saved = store.getPlan();
+      const inPlan = new Set(saved?.plan.tables.flat().map((s) => s.email) ?? []);
+      const changedSince = saved ? responses.filter((r) => !inPlan.has(r.email) || r.updatedAt > saved.createdAt).length : 0;
+      return send(res, 200, planPage({
+        base,
+        signupOpenUntil: signupStatus(settings, now()) === "open" ? settings!.signupDeadline : null,
+        isSetUp: settings !== null,
+        signedUp: responses.length,
+        saved,
+        changedSince,
+        aim: PLAN_AIM,
+      }));
+    }
+
+    if (sub === "/plan" && req.method === "POST") {
+      const settings = store.getSettings();
+      const responses = store.listResponses();
+      if (settings && responses.length > 0) store.savePlan(makePlan(responses, settings.tableSize), now());
+      return redirect(res, `${base}/plan`);
     }
 
     if (req.method === "POST" && sub === "/settings") {
