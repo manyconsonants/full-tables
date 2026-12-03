@@ -92,3 +92,23 @@ test("responses list shows each person's typed names and what they matched", asy
   assert.match(html, /<span class="muted">Cy \(not checked\)<\/span>/);
   assert.match(html, /<th>Sit with<\/th><th>Avoid<\/th>/);
 });
+
+test("organiser uploads the invite list as CSV text; bad files don't replace it", async () => {
+  const up = (csv: string) => fetch(`${page}/invitees`, { method: "POST", body: new URLSearchParams({ csv }) });
+  let r = await up("Name,Email\nRobert Tan,bob@x.com\nAnn Lee,\nRobert Tan,bob@x.com\n");
+  assert.equal(r.status, 200);
+  let html = await r.text();
+  assert.match(html, /Uploaded 2 people/);
+  assert.match(html, /<strong>2<\/strong> invited <span class="muted">\(1 with email\)<\/span>: Robert Tan, Ann Lee/);
+  assert.match(html, /Robert Tan is listed twice/);
+  assert.equal(store.listInvitees().length, 2);
+
+  r = await up("Email\nx@x.com\n");
+  assert.equal(r.status, 400);
+  html = await r.text();
+  assert.match(html, /Couldn&#39;t find a name column/);
+  assert.match(html, /current list wasn't changed/);
+  assert.equal(store.listInvitees().length, 2);
+
+  assert.equal((await fetch(`${origin}/organiser/wrong/invitees`, { method: "POST", body: "csv=Name%0AX" })).status, 404);
+});

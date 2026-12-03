@@ -15,6 +15,7 @@ import {
 import { type CheckSignup, hasFlags, type SignupCheck } from "./matcher.ts";
 import type { Store } from "./store.ts";
 import { makePlan } from "./planner.ts";
+import { parseInviteList } from "./invitees.ts";
 import { organiserPage, planPage, responsesSection, signupCheckPage, signupClosedPage, signupDonePage, signupFormPage } from "./views.ts";
 
 export type AppOptions = {
@@ -32,11 +33,11 @@ function sameKey(given: string, actual: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-async function readForm(req: IncomingMessage): Promise<Record<string, string>> {
+async function readForm(req: IncomingMessage, limit = 100_000): Promise<Record<string, string>> {
   let body = "";
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 100_000) throw new Error("Form too large");
+    if (body.length > limit) throw new Error("Form too large");
   }
   return Object.fromEntries(new URLSearchParams(body));
 }
@@ -125,7 +126,7 @@ export function createApp(store: Store, opts: AppOptions) {
     if (url.pathname === "/" && req.method === "GET") return redirect(res, "/signup");
     if (url.pathname === "/signup") return handleSignup(req, res);
 
-    const m = url.pathname.match(/^\/organiser\/([^/]+)(\/settings|\/responses|\/plan)?$/);
+    const m = url.pathname.match(/^\/organiser\/([^/]+)(\/settings|\/responses|\/plan|\/invitees)?$/);
     if (!m || !sameKey(m[1], store.organiserKey())) return notFound(res);
     const base = `/organiser/${m[1]}`;
     const sub = m[2] ?? "";
@@ -134,7 +135,7 @@ export function createApp(store: Store, opts: AppOptions) {
       const responses = store.listResponses();
       const settings = store.getSettings();
       const tableSize = settings?.tableSize ?? DEFAULT_TABLE_SIZE;
-      return { responses, tableSize, count: countLine(responses.length, tableSize) };
+      return { responses, tableSize, count: countLine(responses.length, tableSize), invitees: store.listInvitees() };
     };
 
     if (req.method === "GET" && sub === "") {
@@ -173,6 +174,20 @@ export function createApp(store: Store, opts: AppOptions) {
       const responses = store.listResponses();
       if (settings && responses.length > 0) store.savePlan(makePlan(responses, settings.tableSize), now());
       return redirect(res, `${base}/plan`);
+    }
+
+    if (req.method === "POST" && sub === "/invitees") {
+      const form = await readForm(req, 5_000_000);
+      const result = parseInviteList(form.csv ?? "");
+      if (!result.error) store.replaceInvitees(result.invitees);
+      const settings = store.getSettings();
+      const formValues: SettingsInput = settings
+        ? { tableSize: String(settings.tableSize), signupDeadline: settings.signupDeadline, reviewDeadline: settings.reviewDeadline }
+        : { tableSize: String(DEFAULT_TABLE_SIZE) };
+      return send(res, result.error ? 400 : 200, organiserPage({
+        base, form: formValues, errors: {}, saved: false, isSetUp: settings !== null, ...view(),
+        upload: { error: result.error, problems: result.problems, count: result.invitees.length },
+      }));
     }
 
     if (req.method === "POST" && sub === "/settings") {

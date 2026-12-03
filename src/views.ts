@@ -2,6 +2,7 @@ import { MAX_SIT_WITH, type EventSettings, type Signup, type SettingsInput, type
 import type { SignupCheck } from "./matcher.ts";
 import type { Response } from "./store.ts";
 import type { Plan } from "./planner.ts";
+import type { Invitee } from "./invitees.ts";
 
 export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -141,7 +142,32 @@ type OrganiserModel = {
   isSetUp: boolean;
   count: string;
   responses: Response[];
+  invitees: Invitee[];
+  upload?: { error: string | null; problems: string[]; count: number };
 };
+
+function inviteSection(m: OrganiserModel): string {
+  const withEmail = m.invitees.filter((i) => i.email).length;
+  const u = m.upload;
+  return `<section>
+    <h2>Invite list</h2>
+    ${
+      m.invitees.length === 0
+        ? `<p class="muted">No invite list yet. Upload a CSV of everyone in the department who is invited: a name column, and an email column if you have one. Attendees get name suggestions from this list as they type.</p>`
+        : `<p><strong>${m.invitees.length}</strong> invited${withEmail ? ` <span class="muted">(${withEmail} with email)</span>` : ""}: ${m.invitees.slice(0, 5).map((i) => esc(i.name)).join(", ")}${m.invitees.length > 5 ? ", …" : ""}</p>`
+    }
+    ${u?.error ? `<p class="flag bad-flag">${esc(u.error)} The current list wasn't changed.</p>` : ""}
+    ${u && !u.error ? `<p class="notice" role="status">Uploaded ${u.count} ${u.count === 1 ? "person" : "people"}.</p>` : ""}
+    ${u && u.problems.length ? `<div class="flag"><p style="margin:0 0 4px">Worth checking:</p><ul style="margin:0;padding-left:1.2em">${u.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
+    <form method="post" action="${esc(m.base)}/invitees" class="stack" id="invite-form">
+      <label class="field"><span>CSV file</span><input type="file" accept=".csv,text/csv" id="invite-file"></label>
+      <details><summary class="hint">Or paste the CSV text</summary>
+        <textarea name="csv" id="invite-csv" rows="6" style="width:100%;font:inherit;margin-top:6px"></textarea>
+      </details>
+      <div class="buttons"><button type="submit">${m.invitees.length ? "Upload and replace list" : "Upload list"}</button></div>
+    </form>
+  </section>`;
+}
 
 export function organiserPage(m: OrganiserModel): string {
   const body = `
@@ -160,6 +186,8 @@ export function organiserPage(m: OrganiserModel): string {
     ${m.saved ? `<p class="notice" role="status">Saved.</p>` : ""}
   </section>
 
+  ${inviteSection(m)}
+
   <section>
     <h2>Responses</h2>
     <div id="responses" aria-live="polite">${responsesSection(m.count, m.responses)}</div>
@@ -170,7 +198,12 @@ export function organiserPage(m: OrganiserModel): string {
       const r = await fetch(${JSON.stringify(m.base + "/responses")}, { cache: "no-store" });
       if (r.ok) document.getElementById("responses").innerHTML = await r.text();
     } catch {}
-  }, 15000);`;
+  }, 15000);
+  // Read the chosen CSV file into the form so it posts as text.
+  document.getElementById("invite-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (f) document.getElementById("invite-csv").value = await f.text();
+  });`;
   return layout("Full tables: organiser", body, { script });
 }
 

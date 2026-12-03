@@ -1,23 +1,31 @@
-// SQLite storage for the one event: its settings and its sign-up responses.
+// SQLite storage for the one event: its settings, invite list, sign-up responses and seating plan.
 // Responses are kept in their own table, apart from any seating.
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { type EventSettings, isValidEmail, normaliseEmail } from "./core.ts";
+import type { Invitee } from "./invitees.ts";
 import type { Plan } from "./planner.ts";
 
-/** What one typed name was matched to at sign-up. matchedEmail is set only for a single clear match. */
+/**
+ * What one sit-with or avoid name refers to.
+ * - "picked": chosen from the invite list's recommendations; inviteeKey says who.
+ * - otherwise the name was kept as typed, and the AI matched it at sign-up against people
+ *   already signed up: "matched" (matchedEmail says who), "ambiguous", "not_found", "unchecked".
+ */
 export type NameMatch = {
   typed: string;
   kind: "want" | "avoid";
-  status: "matched" | "ambiguous" | "not_found" | "unchecked";
+  status: "picked" | "matched" | "ambiguous" | "not_found" | "unchecked";
   matchedEmail: string | null;
+  inviteeKey?: string | null;
 };
 
 export type Response = {
   email: string; // normalised; one row per email
   name: string;
-  wantWith: string[]; // names as typed
-  avoid: string[]; // names as typed
+  selfKey: string | null; // the invitee they picked as themselves, if any
+  wantWith: string[]; // names as entered
+  avoid: string[]; // names as entered
   matches: NameMatch[];
   createdAt: string;
   updatedAt: string;
@@ -26,6 +34,7 @@ export type Response = {
 export type ResponseInput = {
   email: string;
   name: string;
+  selfKey?: string | null;
   wantWith?: string[];
   avoid?: string[];
   matches?: NameMatch[];
@@ -34,6 +43,7 @@ export type ResponseInput = {
 type ResponseRow = {
   email: string;
   name: string;
+  self_key: string | null;
   want_with: string;
   avoid: string;
   matches: string;
@@ -54,22 +64,31 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS responses (
       email TEXT PRIMARY KEY,
       name TEXT NOT NULL,
+      self_key TEXT,
       want_with TEXT NOT NULL DEFAULT '[]',
       avoid TEXT NOT NULL DEFAULT '[]',
       matches TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-  `);
-  // The one seating plan. Making it again replaces it.
-  db.exec(`CREATE TABLE IF NOT EXISTS plan (
+    -- The one seating plan. Making it again replaces it.
+    CREATE TABLE IF NOT EXISTS plan (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       created_at TEXT NOT NULL,
       data TEXT NOT NULL
-    );`);
-  // Databases made before story 2 lack the matches column.
-  const cols = db.prepare("PRAGMA table_info(responses)").all() as { name: string }[];
-  if (!cols.some((c) => c.name === "matches")) db.exec("ALTER TABLE responses ADD COLUMN matches TEXT NOT NULL DEFAULT '[]'");
+    );
+    -- Everyone in the department who is invited. Uploading again replaces it.
+    CREATE TABLE IF NOT EXISTS invitees (
+      key TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT,
+      position INTEGER NOT NULL
+    );
+  `);
+  // Older databases lack newer columns.
+  const cols = (db.prepare("PRAGMA table_info(responses)").all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes("matches")) db.exec("ALTER TABLE responses ADD COLUMN matches TEXT NOT NULL DEFAULT '[]'");
+  if (!cols.includes("self_key")) db.exec("ALTER TABLE responses ADD COLUMN self_key TEXT");
 
   /** The secret in the organiser link. Created once, on first use. */
   function organiserKey(): string {
@@ -107,14 +126,15 @@ export function openStore(path: string) {
     const existed = db.prepare("SELECT 1 FROM responses WHERE email = ?").get(email) !== undefined;
     const ts = now.toISOString();
     db.prepare(
-      `INSERT INTO responses (email, name, want_with, avoid, matches, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO responses (email, name, self_key, want_with, avoid, matches, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(email) DO UPDATE SET
-         name = excluded.name, want_with = excluded.want_with, avoid = excluded.avoid,
-         matches = excluded.matches, updated_at = excluded.updated_at`,
+         name = excluded.name, self_key = excluded.self_key, want_with = excluded.want_with,
+         avoid = excluded.avoid, matches = excluded.matches, updated_at = excluded.updated_at`,
     ).run(
       email,
       name,
+      input.selfKey ?? null,
       JSON.stringify(input.wantWith ?? []),
       JSON.stringify(input.avoid ?? []),
       JSON.stringify(input.matches ?? []),
@@ -129,6 +149,7 @@ export function openStore(path: string) {
     return rows.map((r) => ({
       email: r.email,
       name: r.name,
+      selfKey: r.self_key,
       wantWith: JSON.parse(r.want_with),
       avoid: JSON.parse(r.avoid),
       matches: JSON.parse(r.matches),
@@ -139,6 +160,24 @@ export function openStore(path: string) {
 
   function countResponses(): number {
     return (db.prepare("SELECT COUNT(*) AS n FROM responses").get() as { n: number }).n;
+  }
+
+  function replaceInvitees(list: Invitee[]): void {
+    db.exec("BEGIN");
+    try {
+      db.exec("DELETE FROM invitees");
+      const ins = db.prepare("INSERT INTO invitees (key, name, email, position) VALUES (?, ?, ?, ?)");
+      list.forEach((inv, i) => ins.run(inv.key, inv.name, inv.email, i));
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  function listInvitees(): Invitee[] {
+    const rows = db.prepare("SELECT key, name, email FROM invitees ORDER BY position").all() as Invitee[];
+    return rows.map((r) => ({ key: r.key, name: r.name, email: r.email }));
   }
 
   function savePlan(plan: Plan, now: Date = new Date()): void {
@@ -160,6 +199,8 @@ export function openStore(path: string) {
     upsertResponse,
     listResponses,
     countResponses,
+    replaceInvitees,
+    listInvitees,
     savePlan,
     getPlan,
     close: () => db.close(),

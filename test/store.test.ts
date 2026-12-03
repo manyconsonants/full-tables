@@ -17,6 +17,7 @@ test("a second sign-up with the same email updates the row, not adds one", () =>
   assert.deepEqual(row, {
     email: "ann@example.com",
     name: "Ann Lee",
+    selfKey: null,
     wantWith: [],
     avoid: ["Cy"],
     matches: [],
@@ -111,4 +112,22 @@ test("the plan is saved, read back, and replaced by a new one", async () => {
   s.savePlan(second, t1);
   assert.equal(s.getPlan()?.createdAt, t1.toISOString());
   assert.equal(s.getPlan()?.plan.stats.people, 2);
+});
+
+test("invite list is stored in order and replaced by a new upload", () => {
+  const s = openStore(":memory:");
+  assert.deepEqual(s.listInvitees(), []);
+  s.replaceInvitees([
+    { key: "b@x.com", name: "Bo", email: "b@x.com" },
+    { key: "name:ann", name: "Ann", email: null },
+  ]);
+  assert.deepEqual(s.listInvitees().map((i) => i.name), ["Bo", "Ann"]);
+  s.replaceInvitees([{ key: "name:cy", name: "Cy", email: null }]);
+  assert.deepEqual(s.listInvitees(), [{ key: "name:cy", name: "Cy", email: null }]);
+});
+
+test("the invitee a person picked as themselves is stored", () => {
+  const s = openStore(":memory:");
+  s.upsertResponse({ email: "bob@x.com", name: "Robert Tan", selfKey: "bob@x.com" });
+  assert.equal(s.listResponses()[0].selfKey, "bob@x.com");
 });
