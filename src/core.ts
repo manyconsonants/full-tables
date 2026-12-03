@@ -1,0 +1,71 @@
+// Pure logic with no I/O, so it can be tested directly.
+
+export const DEFAULT_TABLE_SIZE = 10;
+
+export type EventSettings = {
+  tableSize: number;
+  signupDeadline: string; // "YYYY-MM-DDTHH:MM", local time, as entered by the organiser
+  reviewDeadline: string;
+};
+
+export type SettingsInput = {
+  tableSize?: string;
+  signupDeadline?: string;
+  reviewDeadline?: string;
+};
+
+export type SettingsResult =
+  | { ok: true; value: EventSettings }
+  | { ok: false; errors: Partial<Record<keyof EventSettings, string>> };
+
+/** Tables needed to seat everyone; the last table holds any remainder. */
+export function tablesNeeded(signedUp: number, tableSize: number = DEFAULT_TABLE_SIZE): number {
+  if (!Number.isInteger(tableSize) || tableSize < 1) throw new RangeError("tableSize must be a positive whole number");
+  if (signedUp <= 0) return 0;
+  return Math.ceil(signedUp / tableSize);
+}
+
+/** e.g. "187 signed up, 19 tables needed". */
+export function countLine(signedUp: number, tableSize: number = DEFAULT_TABLE_SIZE): string {
+  const tables = tablesNeeded(signedUp, tableSize);
+  return `${signedUp} signed up, ${tables} ${tables === 1 ? "table" : "tables"} needed`;
+}
+
+/** Emails that differ only in case or surrounding spaces are the same person. */
+export function normaliseEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normaliseEmail(email));
+}
+
+const DATETIME_LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+function isValidDateTime(s: string): boolean {
+  if (!DATETIME_LOCAL.test(s)) return false;
+  // Parse as UTC so the round trip is exact; a date that rolls over (e.g. Feb 30) won't match.
+  const d = new Date(s + ":00Z");
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 16) === s;
+}
+
+export function validateSettings(input: SettingsInput): SettingsResult {
+  const errors: Partial<Record<keyof EventSettings, string>> = {};
+
+  const sizeText = (input.tableSize ?? "").trim();
+  const tableSize = Number(sizeText);
+  if (sizeText === "" || !Number.isInteger(tableSize) || tableSize < 2) {
+    errors.tableSize = "Table size must be a whole number of at least 2.";
+  }
+
+  const signupDeadline = (input.signupDeadline ?? "").trim();
+  const reviewDeadline = (input.reviewDeadline ?? "").trim();
+  if (!isValidDateTime(signupDeadline)) errors.signupDeadline = "Enter a sign-up deadline date and time.";
+  if (!isValidDateTime(reviewDeadline)) errors.reviewDeadline = "Enter a review deadline date and time.";
+  if (!errors.signupDeadline && !errors.reviewDeadline && reviewDeadline <= signupDeadline) {
+    errors.reviewDeadline = "The review deadline must be after the sign-up deadline.";
+  }
+
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return { ok: true, value: { tableSize, signupDeadline, reviewDeadline } };
+}
