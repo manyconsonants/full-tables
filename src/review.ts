@@ -1,7 +1,7 @@
 // The review round: sending the first plan, the change window, and (story 5) manual edits.
 // Pure logic with no I/O, so it can be tested directly.
 import type { EventSettings } from "./core.ts";
-import { type Plan, type PlanPerson, resolveInvitees, type Seat, tableCapacities } from "./planner.ts";
+import { type Plan, type PlanPerson, resolveInvitees, type Seat } from "./planner.ts";
 import type { Invitee } from "./invitees.ts";
 
 /** Brief: the change window should be about 2 days; shorter only warns. */
@@ -71,24 +71,22 @@ export function resolveAvoids(people: PlanPerson[], invitees: Invitee[]): Map<st
 }
 
 export type TableCheck = {
-  tables: { table: number; count: number; expected: number }[];
+  tables: { table: number; count: number; seats: number }[]; // seats: every table has tableSize seats
   conflicts: { table: number; a: Seat; b: Seat }[]; // a asked to avoid b (or both ways, listed once)
   unseated: Seat[]; // signed up, not removed, not at a table
-  uneven: number; // tables whose count isn't what a full plan needs
+  over: number; // tables with more people than seats
 };
 
 /**
- * The live check while editing: each table's count against what it should hold (full tables,
- * the last one taking any remainder), every avoid pair at the same table, and anyone signed up
- * who has no seat and wasn't removed on purpose.
+ * The live check while editing: each table's count against its seats (every table has tableSize
+ * seats; fewer people is fine, more isn't), every avoid pair at the same table, and anyone signed
+ * up who has no seat and wasn't removed on purpose.
  */
 export function checkTables(w: Working, tableSize: number, avoids: Map<string, Set<string>>, signedUp: Seat[]): TableCheck {
   const seated = new Set(w.tables.flat().map((s) => s.email));
   const removed = new Set(w.removed.map((s) => s.email));
   const unseated = signedUp.filter((s) => !seated.has(s.email) && !removed.has(s.email));
-  const total = seated.size + unseated.length;
-  const caps = tableCapacities(total, tableSize);
-  const tables = w.tables.map((seats, i) => ({ table: i + 1, count: seats.length, expected: caps[i] ?? 0 }));
+  const tables = w.tables.map((seats, i) => ({ table: i + 1, count: seats.length, seats: tableSize }));
   const conflicts: TableCheck["conflicts"] = [];
   w.tables.forEach((seats, i) => {
     for (let x = 0; x < seats.length; x++) {
@@ -99,7 +97,7 @@ export function checkTables(w: Working, tableSize: number, avoids: Map<string, S
       }
     }
   });
-  return { tables, conflicts, unseated, uneven: tables.filter((t) => t.count !== t.expected).length };
+  return { tables, conflicts, unseated, over: tables.filter((t) => t.count > t.seats).length };
 }
 
 /** Where someone is now: a 1-based table number, "removed", or null if they have no seat. */
@@ -133,7 +131,7 @@ export function finalSendCheck(c: TableCheck, m: { openRequests: number; windowO
   const warnings: string[] = [];
   if (c.conflicts.length > 0) blockers.push(`${c.conflicts.length} avoid ${c.conflicts.length === 1 ? "conflict" : "conflicts"}: move someone first.`);
   if (c.unseated.length > 0) blockers.push(`${c.unseated.length} signed-up ${c.unseated.length === 1 ? "person has" : "people have"} no table: seat or remove them first.`);
-  if (c.uneven > 0) warnings.push(`${c.uneven} ${c.uneven === 1 ? "table isn't" : "tables aren't"} at the size a full plan needs.`);
+  if (c.over > 0) blockers.push(`${c.over} ${c.over === 1 ? "table has" : "tables have"} more people than seats: move someone first.`);
   if (m.openRequests > 0) warnings.push(`${m.openRequests} change ${m.openRequests === 1 ? "request is" : "requests are"} still open. Mark each one done or not possible so people are told.`);
   if (m.windowOpenUntil) warnings.push(`Attendees can still ask for a change until ${m.windowOpenUntil}. Sending the final plan closes that.`);
   return { blockers, warnings };

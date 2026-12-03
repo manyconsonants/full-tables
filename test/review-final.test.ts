@@ -59,7 +59,8 @@ test("moving Bo to Ann's table shows the avoid conflict live and blocks the fina
   assert.match(html, new RegExp(`Table ${annTable}: Ann asked not to sit with Bo`));
   assert.match(html, /1 avoid conflict: move someone first/);
   assert.match(html, /<button type="submit" disabled>Send final plan<\/button>/);
-  assert.match(html, new RegExp(`Table ${annTable} <span class="amber">· 3 of 2`), "counts show live");
+  assert.match(html, new RegExp(`Table ${annTable} <span class="bad">· 3 of 2`), "counts show live");
+  assert.match(html, /1 table has more people than seats: move someone first/);
 
   await post(`${base}/review/final`);
   assert.equal(store.getPlan()!.finalAt, null, "blocked");

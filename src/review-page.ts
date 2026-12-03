@@ -37,7 +37,7 @@ const tableName = (t: number | "removed" | null) => (t === null ? "no table" : t
 function tableOptions(check: TableCheck, extra: [string, string][] = [], selected?: number | null): string {
   return [
     ...extra.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`),
-    ...check.tables.map((t) => `<option value="${t.table}"${selected === t.table ? " selected" : ""}>Table ${t.table} (${t.count} of ${t.expected})</option>`),
+    ...check.tables.map((t) => `<option value="${t.table}"${selected === t.table ? " selected" : ""}>Table ${t.table} (${t.count} of ${t.seats})</option>`),
   ].join("");
 }
 
@@ -115,7 +115,7 @@ function deliverySection(m: ReviewModel): string {
   </section>`;
 }
 
-/** The live check: avoid conflicts, people without a table, uneven tables, and the final send. */
+/** The live check: avoid conflicts, people without a table, tables over their seats, and the final send. */
 function checkSection(m: ReviewModel): string {
   const c = m.check;
   const locked = m.finalAt !== null;
@@ -124,7 +124,7 @@ function checkSection(m: ReviewModel): string {
     <ul class="plain stats">
       <li>Avoid conflicts: <strong class="${c.conflicts.length ? "bad" : "good"}">${c.conflicts.length}</strong>${c.conflicts.length ? ` <span class="bad">Must be 0 before the final plan goes out.</span>` : ""}</li>
       <li>Without a table: <strong class="${c.unseated.length ? "bad" : "good"}">${c.unseated.length}</strong></li>
-      <li>Tables not at full size: <strong class="${c.uneven ? "amber" : "good"}">${c.uneven}</strong> <span class="muted">of ${c.tables.length}</span></li>
+      <li>Tables over ${c.tables[0]?.seats ?? 10} seats: <strong class="${c.over ? "bad" : "good"}">${c.over}</strong>${c.over ? ` <span class="bad">Must be 0 before the final plan goes out.</span>` : ""}</li>
     </ul>
     ${c.conflicts.map((x) => `<p class="flag bad-flag">Table ${x.table}: ${esc(x.a.name)} asked not to sit with ${esc(x.b.name)}. <a href="#table-${x.table}">Go to table ${x.table}</a></p>`).join("")}
     ${locked
@@ -154,7 +154,7 @@ function tablesSection(m: ReviewModel): string {
           <button type="submit" class="secondary small">Move</button>
         </form>`;
       return `<section class="table-card${conflictTables.has(n) ? " conflict" : ""}" id="table-${n}">
-        <h2>Table ${n} <span class="${t.count !== t.expected ? "amber" : "muted"}">· ${t.count} of ${t.expected}</span></h2>
+        <h2>Table ${n} <span class="${t.count > t.seats ? "bad" : "muted"}">· ${t.count} of ${t.seats}</span></h2>
         <ol class="seats">${seats.map((s) => `<li>${esc(s.name)}</li>`).join("")}</ol>
         ${m.check.conflicts.filter((x) => x.table === n).map((x) => `<p class="flag bad-flag">${esc(x.a.name)} asked not to sit with ${esc(x.b.name)}.</p>`).join("")}
         ${move}

@@ -28,12 +28,24 @@ const avoids = new Map([["ann@x.com", new Set(["bo@x.com"])]]);
 const start = (): Working => ({ tables: [[seat("ann"), seat("cy")], [seat("bo"), seat("di")]], removed: [] });
 const everyone = ["ann", "bo", "cy", "di"].map(seat);
 
-test("live check: counts against full tables, no conflicts, nobody unseated", () => {
+test("live check: counts against each table's seats, no conflicts, nobody unseated", () => {
   const c = checkTables(start(), 2, avoids, everyone);
-  assert.deepEqual(c.tables, [{ table: 1, count: 2, expected: 2 }, { table: 2, count: 2, expected: 2 }]);
+  assert.deepEqual(c.tables, [{ table: 1, count: 2, seats: 2 }, { table: 2, count: 2, seats: 2 }]);
   assert.deepEqual(c.conflicts, []);
   assert.deepEqual(c.unseated, []);
-  assert.equal(c.uneven, 0);
+  assert.equal(c.over, 0);
+});
+
+test("a table with fewer people than seats is fine; one with more blocks the final send", () => {
+  const w: Working = { tables: [[seat("ann"), seat("cy"), seat("bo")], [seat("di")]], removed: [] };
+  const c = checkTables(w, 2, new Map(), everyone);
+  assert.equal(c.over, 1, "3 at a 2-seat table");
+  const check = finalSendCheck(c, { openRequests: 0, windowOpenUntil: null });
+  assert.deepEqual(check.blockers, ["1 table has more people than seats: move someone first."]);
+  assert.deepEqual(check.warnings, [], "the short table isn't mentioned");
+  const fine = checkTables({ tables: [[seat("ann"), seat("cy")], [seat("di")]], removed: [seat("bo")] }, 2, new Map(), everyone);
+  assert.equal(fine.over, 0);
+  assert.deepEqual(finalSendCheck(fine, { openRequests: 0, windowOpenUntil: null }).blockers, []);
 });
 
 test("a manual move updates counts and shows an avoid conflict straight away", () => {
@@ -41,7 +53,7 @@ test("a manual move updates counts and shows an avoid conflict straight away", (
   assert.deepEqual(r.change, { email: "bo@x.com", name: "bo", from: 2, to: 1 });
   const c = checkTables(r.working, 2, avoids, everyone);
   assert.deepEqual(c.tables.map((t) => t.count), [3, 1]);
-  assert.equal(c.uneven, 2);
+  assert.equal(c.over, 1);
   assert.deepEqual(c.conflicts.map((x) => [x.table, x.a.name, x.b.name]), [[1, "ann", "bo"]]);
   // Moving back clears it.
   const back = movePerson(r.working, seat("bo"), 2)!;
@@ -67,8 +79,8 @@ test("late sign-ups show as unseated until seated; removing someone keeps them f
   assert.deepEqual(seated.change, { email: "eve@x.com", name: "eve", from: null, to: 2 });
   w = seated.working;
   assert.deepEqual(checkTables(w, 2, avoids, late).unseated, []);
-  // 5 people at tables of 2: expected 2, 2, 1 across three tables; there are only two here.
-  assert.deepEqual(checkTables(w, 2, avoids, late).tables.map((t) => t.expected), [2, 2]);
+  // Every table has 2 seats; eve made table 2 one over.
+  assert.deepEqual(checkTables(w, 2, avoids, late).tables.map((t) => [t.count, t.seats]), [[2, 2], [3, 2]]);
 
   const gone = movePerson(w, seat("cy"), "remove")!;
   assert.deepEqual(gone.change, { email: "cy@x.com", name: "cy", from: 1, to: null });
@@ -79,14 +91,13 @@ test("late sign-ups show as unseated until seated; removing someone keeps them f
   assert.equal(whereIs(movePerson(gone.working, seat("cy"), 1)!.working, "cy@x.com"), 1);
 });
 
-test("final send is blocked by avoid conflicts or anyone without a table; other things only warn", () => {
+test("final send is blocked by avoid conflicts, anyone without a table, or a table over its seats; other things only warn", () => {
   const ok = checkTables(start(), 2, avoids, everyone);
   assert.deepEqual(finalSendCheck(ok, { openRequests: 0, windowOpenUntil: null }), { blockers: [], warnings: [] });
 
   const clash = checkTables(movePerson(start(), seat("bo"), 1)!.working, 2, avoids, everyone);
   const c1 = finalSendCheck(clash, { openRequests: 2, windowOpenUntil: "Sunday 6 December at 18:00" });
-  assert.deepEqual(c1.blockers, ["1 avoid conflict: move someone first."]);
-  assert.match(c1.warnings.join("|"), /2 tables aren't at the size/);
+  assert.deepEqual(c1.blockers, ["1 avoid conflict: move someone first.", "1 table has more people than seats: move someone first."]);
   assert.match(c1.warnings.join("|"), /2 change requests are still open/);
   assert.match(c1.warnings.join("|"), /until Sunday 6 December at 18:00/);
 
