@@ -1,6 +1,6 @@
 // HTTP handling. No framework: node:http plus server-rendered HTML.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import { notFound, readBody, readForm, readParams, redirect, sameKey, send, sendJson } from "./http.ts";
 import { countLine, DEFAULT_TABLE_SIZE, normaliseEmail, PLAN_AIM, type SettingsInput, signupStatus, validateSettings } from "./core.ts";
 import type { CheckSignup } from "./matcher.ts";
 import type { NameMatch, Store } from "./store.ts";
@@ -8,6 +8,8 @@ import { makePlan } from "./planner.ts";
 import { type Invitee, parseInviteList } from "./invitees.ts";
 import { checkSignupForm, type NameEntry, type SignupForm } from "./signup.ts";
 import { createRateLimiter, type Suggester } from "./suggest.ts";
+import { createReviewRoutes } from "./review-routes.ts";
+import type { SendEmail } from "./mail.ts";
 import { organiserPage, planPage, responsesSection, signupClosedPage, signupDonePage, signupFormPage } from "./views.ts";
 
 export type AppOptions = {
@@ -18,54 +20,19 @@ export type AppOptions = {
   /** AI suggestion lookups allowed per visitor per minute; past that, suggestions skip the AI. */
   aiLookupsPerMinute?: number;
   now?: () => Date;
+  /** Base of attendees' personal links. Default http://localhost:3000. */
+  publicUrl?: string;
+  /** Sends one email. Null or missing: messages are kept in the outbox, not sent. */
+  sendEmail?: SendEmail | null;
+  /** Pause between emails (ms). */
+  mailPauseMs?: number;
 };
-
-function sameKey(given: string, actual: string): boolean {
-  const a = Buffer.from(given);
-  const b = Buffer.from(actual);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-async function readBody(req: IncomingMessage, limit: number): Promise<string> {
-  let body = "";
-  for await (const chunk of req) {
-    body += chunk;
-    if (body.length > limit) throw new Error("Request too large");
-  }
-  return body;
-}
-
-async function readParams(req: IncomingMessage, limit = 100_000): Promise<URLSearchParams> {
-  return new URLSearchParams(await readBody(req, limit));
-}
-
-async function readForm(req: IncomingMessage, limit = 100_000): Promise<Record<string, string>> {
-  return Object.fromEntries(await readParams(req, limit));
-}
-
-function send(res: ServerResponse, status: number, body: string, type = "text/html; charset=utf-8") {
-  res.writeHead(status, {
-    "Content-Type": type,
-    "Cache-Control": "no-store",
-    // The organiser key is in the URL, so never leak it to other sites.
-    "Referrer-Policy": "no-referrer",
-  });
-  res.end(body);
-}
-
-const sendJson = (res: ServerResponse, status: number, data: unknown) => send(res, status, JSON.stringify(data), "application/json; charset=utf-8");
-
-function redirect(res: ServerResponse, location: string) {
-  res.writeHead(303, { Location: location, "Referrer-Policy": "no-referrer" });
-  res.end();
-}
-
-const notFound = (res: ServerResponse) => send(res, 404, "Not found", "text/plain; charset=utf-8");
 
 const emptyForm: SignupForm = { name: "", email: "", selfKey: null, want: [], avoid: [] };
 
 export function createApp(store: Store, opts: AppOptions) {
   const now = opts.now ?? (() => new Date());
+  const review = createReviewRoutes(store, { publicUrl: opts.publicUrl ?? "http://localhost:3000", sendEmail: opts.sendEmail ?? null, mailPauseMs: opts.mailPauseMs, now });
   const allowAi = createRateLimiter(opts.aiLookupsPerMinute ?? 60);
   const inviteeMap = (): Map<string, Invitee> => new Map(store.listInvitees().map((i) => [i.key, i]));
 
@@ -159,7 +126,10 @@ export function createApp(store: Store, opts: AppOptions) {
     if (url.pathname === "/" && req.method === "GET") return redirect(res, "/signup");
     if (url.pathname === "/signup" || url.pathname === "/signup/suggest") return handleSignup(req, res, url.pathname);
 
-    const m = url.pathname.match(/^\/organiser\/([^/]+)(\/settings|\/responses|\/plan|\/invitees)?$/);
+    const me = url.pathname.match(/^\/me\/([A-Za-z0-9_-]{1,64})$/);
+    if (me) return review.handleAttendee(req, res, me[1], url);
+
+    const m = url.pathname.match(/^\/organiser\/([^/]+)(\/settings|\/responses|\/plan|\/plan\/send|\/invitees|\/review|\/review\/requests|\/review\/retry|\/outbox)?$/);
     if (!m || !sameKey(m[1], store.organiserKey())) return notFound(res);
     const base = `/organiser/${m[1]}`;
     const sub = m[2] ?? "";
@@ -185,7 +155,10 @@ export function createApp(store: Store, opts: AppOptions) {
       return send(res, 200, responsesSection(v.count, v.responses, v.invitees));
     }
 
+    if (await review.handleOrganiser(req, res, base, sub)) return;
+
     if (sub === "/plan" && req.method === "GET") {
+      if (store.getPlan()?.sentAt) return redirect(res, `${base}/review`);
       const settings = store.getSettings();
       const responses = store.listResponses();
       const saved = store.getPlan();
@@ -199,12 +172,14 @@ export function createApp(store: Store, opts: AppOptions) {
         saved,
         changedSince,
         aim: PLAN_AIM,
+        sendSection: review.planPageSendSection(base),
       }));
     }
 
     if (sub === "/plan" && req.method === "POST") {
       const settings = store.getSettings();
       const responses = store.listResponses();
+      if (store.getPlan()?.sentAt) return redirect(res, `${base}/review`); // locked once sent
       if (settings && responses.length > 0) store.savePlan(makePlan(responses, settings.tableSize, { invitees: store.listInvitees() }), now());
       return redirect(res, `${base}/plan`);
     }
