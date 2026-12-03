@@ -76,11 +76,11 @@ test("clean sign-up with no flags saves straight away", async () => {
 });
 
 test("possible duplicate and unclear names are shown to the signer, never other emails", async () => {
-  // Same sign-up time, so rows are ordered by email: p1 = Ann Lee, p2 = Robert Tan.
-  aiReply = '{"possible_self": ["p1"], "names": [{"i": 0, "matches": ["p1", "p2"]}]}';
+  // Same sign-up time, so rows are in sign-up order: p1 = Robert Tan, p2 = Ann Lee.
+  aiReply = '{"possible_self": ["p2"], "names": [{"i": 0, "matches": ["p1", "p2"]}]}';
   const html = await (await post({ name: "Annie Lee", email: "annie.l@example.com", wantWith: "A" })).text();
   assert.match(html, /Someone named <strong>Ann Lee<\/strong> has already signed up/);
-  assert.match(html, /“A” \(sit with\) could be Ann Lee or Robert Tan/);
+  assert.match(html, /“A” \(sit with\) could be Robert Tan or Ann Lee/);
   assert.ok(!html.includes("ann@example.com") && !html.includes("bob@example.com"));
   assert.equal(store.countResponses(), 2, "not saved yet");
 
