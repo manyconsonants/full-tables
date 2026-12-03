@@ -174,7 +174,11 @@ export function signupFormPage(m: {
 }
 
 const q = (s: string) => `“${esc(s)}”`;
-const orList = (names: string[]) => names.map(esc).join(names.length === 2 ? " or " : ", ");
+/** "A", "A or B", "A, B or C". */
+export const orList = (names: string[]) => {
+  const e = names.map(esc);
+  return e.length <= 1 ? (e[0] ?? "") : `${e.slice(0, -1).join(", ")} or ${e.at(-1)}`;
+};
 
 export function signupCheckPage(m: { token: string; signup: Signup; check: SignupCheck }): string {
   const flags: string[] = [];

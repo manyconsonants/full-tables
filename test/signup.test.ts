@@ -134,3 +134,11 @@ test("names are escaped on the check page", async () => {
   assert.ok(!html.includes("<img src=x"));
   assert.match(html, /&lt;img/);
 });
+
+test("candidate lists read naturally", async () => {
+  const { orList } = await import("../src/views.ts");
+  assert.equal(orList(["A"]), "A");
+  assert.equal(orList(["A", "B"]), "A or B");
+  assert.equal(orList(["A", "B", "C"]), "A, B or C");
+  assert.equal(orList(["<b>"]), "&lt;b&gt;");
+});
