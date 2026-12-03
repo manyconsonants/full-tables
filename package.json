@@ -4,10 +4,13 @@
   "private": true,
   "type": "module",
   "description": "Seats everyone at a large event into full tables with the people they asked for.",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node src/server.ts",
     "seed": "node scripts/seed.ts",
-    "test": "node --test \"test/**/*.test.ts\""
+    "test": "node --test \"test/**/*.test.ts\"",
+    "check-ai": "node scripts/check-ai.ts"
   }
 }

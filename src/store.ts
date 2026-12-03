@@ -118,7 +118,7 @@ export function openStore(path: string) {
   }
 
   function listResponses(): Response[] {
-    const rows = db.prepare("SELECT * FROM responses ORDER BY created_at, email").all() as ResponseRow[];
+    const rows = db.prepare("SELECT * FROM responses ORDER BY created_at, rowid").all() as ResponseRow[];
     return rows.map((r) => ({
       email: r.email,
       name: r.name,
