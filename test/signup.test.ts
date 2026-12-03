@@ -182,3 +182,12 @@ test("suggestions are announced through one status line, not every change in eac
   assert.match(html, /role", "group"/, "chips are grouped");
   assert.match(html, /input\.focus\(\)/, "focus goes back to the name box after a pick");
 });
+
+test("the event name heads the sign-up form", async () => {
+  const before = store.getSettings()!;
+  store.saveSettings({ ...before, eventName: "Dept <dinner>" });
+  const html = await (await fetch(`${origin}/signup`)).text();
+  assert.match(html, /<title>Sign up: Dept &lt;dinner&gt;<\/title>/);
+  assert.match(html, /<h1>Sign up for Dept &lt;dinner&gt;<\/h1>/);
+  store.saveSettings(before);
+});

@@ -1,7 +1,7 @@
 // HTTP handling. No framework: node:http plus server-rendered HTML.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { countLine, DEFAULT_TABLE_SIZE, normaliseEmail, PLAN_AIM, type SettingsInput, signupStatus, validateSettings } from "./core.ts";
+import { countLine, DEFAULT_TABLE_SIZE, type EventSettings, normaliseEmail, PLAN_AIM, type SettingsInput, signupStatus, validateSettings } from "./core.ts";
 import type { CheckSignup } from "./matcher.ts";
 import type { NameMatch, Store } from "./store.ts";
 import { makePlan } from "./planner.ts";
@@ -64,6 +64,12 @@ const notFound = (res: ServerResponse) => send(res, 404, "Not found", "text/plai
 
 const emptyForm: SignupForm = { name: "", email: "", selfKey: null, want: [], avoid: [] };
 
+/** The setup form's values from saved settings, or the defaults. */
+const settingsForm = (s: EventSettings | null): SettingsInput =>
+  s
+    ? { eventName: s.eventName ?? "", tableSize: String(s.tableSize), signupDeadline: s.signupDeadline, reviewDeadline: s.reviewDeadline }
+    : { tableSize: String(DEFAULT_TABLE_SIZE) };
+
 export function createApp(store: Store, opts: AppOptions) {
   const now = opts.now ?? (() => new Date());
   const allowAi = createRateLimiter(opts.aiLookupsPerMinute ?? 60);
@@ -103,14 +109,15 @@ export function createApp(store: Store, opts: AppOptions) {
     const status = signupStatus(settings, now());
     if (status !== "open" || !settings) {
       if (path === "/signup/suggest") return sendJson(res, 403, { suggestions: [] });
-      return send(res, status === "closed" ? 410 : 200, signupClosedPage(status));
+      return send(res, status === "closed" ? 410 : 200, signupClosedPage(status, settings?.eventName));
     }
     if (path === "/signup/suggest") return handleSuggest(req, res);
 
     const deadline = settings.signupDeadline;
+    const eventName = settings.eventName;
     const invitees = inviteeMap();
     const hasInvitees = invitees.size > 0 && !!opts.suggester;
-    if (req.method === "GET") return send(res, 200, signupFormPage({ form: emptyForm, errors: {}, deadline, hasInvitees }));
+    if (req.method === "GET") return send(res, 200, signupFormPage({ form: emptyForm, errors: {}, deadline, hasInvitees, eventName }));
     if (req.method !== "POST") return notFound(res);
 
     const p = await readParams(req);
@@ -126,7 +133,7 @@ export function createApp(store: Store, opts: AppOptions) {
       },
       invitees,
     );
-    if (!result.ok) return send(res, 400, signupFormPage({ form: result.value, errors: result.errors, deadline, hasInvitees }));
+    if (!result.ok) return send(res, 400, signupFormPage({ form: result.value, errors: result.errors, deadline, hasInvitees, eventName }));
     const form = result.value;
 
     // Names kept as typed are quietly matched against people already signed up, for the planner.
@@ -154,7 +161,7 @@ export function createApp(store: Store, opts: AppOptions) {
     return send(
       res,
       200,
-      signupDonePage({ name: form.name, outcome, email: form.email, sitWith: form.want.map((e) => e.typed), avoidCount: form.avoid.length }),
+      signupDonePage({ eventName, name: form.name, outcome, email: form.email, sitWith: form.want.map((e) => e.typed), avoidCount: form.avoid.length }),
     );
   }
 
@@ -178,9 +185,7 @@ export function createApp(store: Store, opts: AppOptions) {
 
     if (req.method === "GET" && sub === "") {
       const settings = store.getSettings();
-      const form: SettingsInput = settings
-        ? { tableSize: String(settings.tableSize), signupDeadline: settings.signupDeadline, reviewDeadline: settings.reviewDeadline }
-        : { tableSize: String(DEFAULT_TABLE_SIZE) };
+      const form = settingsForm(settings);
       return send(res, 200, organiserPage({ base, form, errors: {}, saved: url.searchParams.has("saved"), isSetUp: settings !== null, ...view() }));
     }
 
@@ -222,9 +227,7 @@ export function createApp(store: Store, opts: AppOptions) {
         opts.suggester?.clear();
       }
       const settings = store.getSettings();
-      const formValues: SettingsInput = settings
-        ? { tableSize: String(settings.tableSize), signupDeadline: settings.signupDeadline, reviewDeadline: settings.reviewDeadline }
-        : { tableSize: String(DEFAULT_TABLE_SIZE) };
+      const formValues = settingsForm(settings);
       return send(res, result.error ? 400 : 200, organiserPage({
         base, form: formValues, errors: {}, saved: false, isSetUp: settings !== null, ...view(),
         upload: { error: result.error, problems: result.problems, count: result.invitees.length },
@@ -233,7 +236,7 @@ export function createApp(store: Store, opts: AppOptions) {
 
     if (req.method === "POST" && sub === "/settings") {
       const form = await readForm(req);
-      const input: SettingsInput = { tableSize: form.tableSize, signupDeadline: form.signupDeadline, reviewDeadline: form.reviewDeadline };
+      const input: SettingsInput = { eventName: form.eventName, tableSize: form.tableSize, signupDeadline: form.signupDeadline, reviewDeadline: form.reviewDeadline };
       const result = validateSettings(input);
       if (!result.ok) {
         return send(res, 400, organiserPage({ base, form: input, errors: result.errors, saved: false, isSetUp: store.getSettings() !== null, ...view() }));

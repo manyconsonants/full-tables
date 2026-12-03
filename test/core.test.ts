@@ -81,3 +81,12 @@ test("signupStatus: closed after the sign-up deadline", () => {
   assert.equal(signupStatus(s, new Date("2027-01-10T18:00")), "open");
   assert.equal(signupStatus(s, new Date("2027-01-10T18:01")), "closed");
 });
+
+test("validateSettings tidies an optional event name and limits its length", () => {
+  const r = validateSettings({ ...good, eventName: "  Department   dinner " });
+  assert.equal(r.ok && r.value.eventName, "Department dinner");
+  const blank = validateSettings({ ...good, eventName: "   " });
+  assert.ok(blank.ok && !("eventName" in blank.value));
+  const long = validateSettings({ ...good, eventName: "x".repeat(101) });
+  assert.ok(!long.ok && long.errors.eventName);
+});

@@ -131,3 +131,13 @@ test("the invitee a person picked as themselves is stored", () => {
   s.upsertResponse({ email: "bob@x.com", name: "Robert Tan", selfKey: "bob@x.com" });
   assert.equal(s.listResponses()[0].selfKey, "bob@x.com");
 });
+
+test("the event name is stored with the settings when given", () => {
+  const s = openStore(":memory:");
+  const settings = { eventName: "Department dinner", tableSize: 10, signupDeadline: "2027-01-10T18:00", reviewDeadline: "2027-01-12T18:00" };
+  s.saveSettings(settings);
+  assert.deepEqual(s.getSettings(), settings);
+  const { eventName: _, ...noName } = settings;
+  s.saveSettings(noName);
+  assert.deepEqual(s.getSettings(), noName, "clearing the name removes it");
+});

@@ -5,12 +5,15 @@ export const DEFAULT_TABLE_SIZE = 10;
 export const PLAN_AIM = 0.9;
 
 export type EventSettings = {
+  /** Shown to attendees, e.g. "Department dinner, Fri 8 Jan". Optional. */
+  eventName?: string;
   tableSize: number;
   signupDeadline: string; // "YYYY-MM-DDTHH:MM", local time, as entered by the organiser
   reviewDeadline: string;
 };
 
 export type SettingsInput = {
+  eventName?: string;
   tableSize?: string;
   signupDeadline?: string;
   reviewDeadline?: string;
@@ -70,6 +73,9 @@ export function validateSettings(input: SettingsInput): SettingsResult {
     errors.tableSize = "Table size must be a whole number of at least 2.";
   }
 
+  const eventName = (input.eventName ?? "").trim().replace(/\s+/g, " ");
+  if (eventName.length > 100) errors.eventName = "Keep the event name under 100 characters.";
+
   const signupDeadline = (input.signupDeadline ?? "").trim();
   const reviewDeadline = (input.reviewDeadline ?? "").trim();
   if (!isValidDateTime(signupDeadline)) errors.signupDeadline = "Enter a sign-up deadline date and time.";
@@ -79,5 +85,5 @@ export function validateSettings(input: SettingsInput): SettingsResult {
   }
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
-  return { ok: true, value: { tableSize, signupDeadline, reviewDeadline } };
+  return { ok: true, value: { ...(eventName ? { eventName } : {}), tableSize, signupDeadline, reviewDeadline } };
 }

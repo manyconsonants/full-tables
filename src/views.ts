@@ -29,6 +29,7 @@ const CSS = `
   section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; margin-top:20px; }
   .muted { color:var(--muted); }
   form.grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; align-items:start; }
+  form.grid .field:has(#eventName) { grid-column: 1 / -1; }
   form.stack { display:flex; flex-direction:column; gap:16px; }
   .field { display:flex; flex-direction:column; gap:4px; font-size:.9rem; }
   .field input, .field textarea { font:inherit; padding:8px 10px; border:1px solid var(--field-line); border-radius:6px; }
@@ -214,7 +215,7 @@ function inviteSection(m: OrganiserModel): string {
 
 export function organiserPage(m: OrganiserModel): string {
   const body = `
-  <h1>Full tables</h1>
+  <h1>${m.form.eventName ? esc(m.form.eventName) : "Full tables"}</h1>
   <p class="muted">Organiser page. Keep this link private: anyone with it can change the event.</p>
   ${
     m.isSetUp
@@ -231,6 +232,7 @@ export function organiserPage(m: OrganiserModel): string {
     <h2>Event setup</h2>
     ${m.isSetUp ? "" : `<p class="muted">Not set up yet. Choose a table size and both deadlines. The sign-up form opens once you save.</p>`}
     <form class="grid" method="post" action="${esc(m.base)}/settings" novalidate>
+      ${field("eventName", "Event name", "text", m.form.eventName, m.errors.eventName, 'maxlength="100" autocomplete="off"', "Attendees see this at the top of the sign-up form, e.g. Department dinner, Fri 8 Jan.")}
       ${field("tableSize", "People per table", "number", m.form.tableSize, m.errors.tableSize, 'min="2" step="1" required')}
       ${field("signupDeadline", "Sign-up deadline", "datetime-local", m.form.signupDeadline, m.errors.signupDeadline, "required")}
       ${field("reviewDeadline", "Review deadline", "datetime-local", m.form.reviewDeadline, m.errors.reviewDeadline, "required")}
@@ -402,12 +404,13 @@ export function planPage(m: PlanModel): string {
 
 // ---------- Attendee sign-up ----------
 
-export function signupClosedPage(status: "not_set_up" | "closed"): string {
+export function signupClosedPage(status: "not_set_up" | "closed", eventName?: string): string {
   const msg =
     status === "closed"
       ? "Sign-up has closed. If you need to change something, contact the organiser."
       : "Sign-up isn't open yet. Check back soon.";
-  return layout("Sign up", `<h1>Sign up</h1><section><p>${msg}</p></section>`, { narrow: true });
+  const heading = eventName ? `Sign up for ${esc(eventName)}` : "Sign up";
+  return layout(eventName ? `Sign up: ${eventName}` : "Sign up", `<h1>${heading}</h1><section><p>${msg}</p></section>`, { narrow: true });
 }
 
 const listLabel = { want: "to sit with", avoid: "to avoid" } as const;
@@ -444,6 +447,7 @@ export function signupFormPage(m: {
   errors: SignupFormErrors;
   deadline: string;
   hasInvitees: boolean;
+  eventName?: string;
 }): string {
   const err = (key: keyof SignupFormErrors) =>
     m.errors[key] ? `<span class="error" id="${key}-error">${esc(m.errors[key])}</span>` : "";
@@ -458,7 +462,7 @@ export function signupFormPage(m: {
     </div>`
     : "";
   const body = `
-  <h1>Sign up</h1>
+  <h1>${m.eventName ? `Sign up for ${esc(m.eventName)}` : "Sign up"}</h1>
   <p class="muted">Sign-up closes ${esc(deadlineText(m.deadline))}. Already signed up? Sign up again with the same email. Your new answers replace your earlier ones, so include everyone again.</p>
   ${summary}
   <section>
@@ -485,7 +489,7 @@ export function signupFormPage(m: {
     </form>
     <p class="sr-only" role="status" id="sugg-status"></p>
   </section>`;
-  return layout(`${problems.length ? "Error: " : ""}Sign up`, body, { narrow: true, script: m.hasInvitees ? SIGNUP_SCRIPT : ADD_ROW_SCRIPT });
+  return layout(`${problems.length ? "Error: " : ""}Sign up${m.eventName ? `: ${m.eventName}` : ""}`, body, { narrow: true, script: m.hasInvitees ? SIGNUP_SCRIPT : ADD_ROW_SCRIPT });
 }
 
 // Trims the empty name boxes rendered for no-JS use, and adds another box on request (with or without suggestions).
@@ -593,6 +597,7 @@ ${ADD_ROW_SCRIPT}`;
 
 /** Shows back what was saved, so a typo in the email or a missing name can be caught now. */
 export function signupDonePage(m: {
+  eventName?: string;
   name: string;
   outcome: "added" | "updated";
   email?: string;
@@ -602,7 +607,7 @@ export function signupDonePage(m: {
   const sitWith = m.sitWith ?? [];
   const avoid = m.avoidCount ?? 0;
   const body = `
-  <h1>${m.outcome === "updated" ? "Answers updated" : "You're signed up"}</h1>
+  <h1>${m.outcome === "updated" ? "Answers updated" : "You're signed up"}${m.eventName ? ` for ${esc(m.eventName)}` : ""}</h1>
   <section>
     <p>Thanks, ${esc(m.name)}. ${m.outcome === "updated" ? "We've replaced your earlier answers with these." : "Here's what we saved."}</p>
     <dl class="saved">
