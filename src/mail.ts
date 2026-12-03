@@ -1,6 +1,7 @@
 // Sends attendee messages through Resend's email API. Without a key, messages stay in the
 // outbox marked "kept" so the organiser can still see what would have gone out.
 import type { Store } from "./store.ts";
+import { isValidEmail } from "./core.ts";
 
 export type Email = { to: string; subject: string; text: string; idempotencyKey?: string };
 export type SendEmail = (email: Email) => Promise<void>;
@@ -65,7 +66,8 @@ export function createDelivery(store: Store, send: SendEmail | null, opts: { pau
       const queued = store.listOutbox({ status: "queued" });
       if (queued.length === 0) return;
       for (const m of queued) {
-        if (!send) { store.markMessage(m.id, "kept"); continue; }
+        // No key, or no email for this person (picked by a colleague, not on the list with an email): keep it.
+        if (!send || !isValidEmail(m.email)) { store.markMessage(m.id, "kept"); continue; }
         try {
           await send({ to: m.email, subject: m.subject, text: m.body, idempotencyKey: `full-tables-${m.id}` });
           store.markMessage(m.id, "sent", null, now());

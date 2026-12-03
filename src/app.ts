@@ -9,6 +9,7 @@ import { type Invitee, parseInviteList } from "./invitees.ts";
 import { checkSignupForm, type NameEntry, type SignupForm } from "./signup.ts";
 import { createRateLimiter, type Suggester } from "./suggest.ts";
 import { createReviewRoutes } from "./review-routes.ts";
+import { attendingPeople } from "./attendees.ts";
 import type { SendEmail } from "./mail.ts";
 import { organiserPage, planPage, responsesSection, signupClosedPage, signupDonePage, signupFormPage } from "./views.ts";
 
@@ -155,9 +156,11 @@ export function createApp(store: Store, opts: AppOptions) {
 
     const view = () => {
       const responses = store.listResponses();
+      const invitees = store.listInvitees();
+      const { picked } = attendingPeople(responses, invitees);
       const settings = store.getSettings();
       const tableSize = settings?.tableSize ?? DEFAULT_TABLE_SIZE;
-      return { responses, tableSize, count: countLine(responses.length, tableSize), invitees: store.listInvitees() };
+      return { responses, picked, tableSize, count: countLine(responses.length, tableSize, picked.length), invitees };
     };
 
     if (req.method === "GET" && sub === "") {
@@ -177,7 +180,7 @@ export function createApp(store: Store, opts: AppOptions) {
     if (sub === "/plan" && req.method === "GET") {
       if (store.getPlan()?.sentAt) return redirect(res, `${base}/review`);
       const settings = store.getSettings();
-      const responses = store.listResponses();
+      const responses = attendingPeople(store.listResponses(), store.listInvitees()).people;
       const saved = store.getPlan();
       const inPlan = new Set(saved?.plan.tables.flat().map((s) => s.email) ?? []);
       const changedSince = saved ? responses.filter((r) => !inPlan.has(r.email) || r.updatedAt > saved.createdAt).length : 0;
@@ -195,9 +198,10 @@ export function createApp(store: Store, opts: AppOptions) {
 
     if (sub === "/plan" && req.method === "POST") {
       const settings = store.getSettings();
-      const responses = store.listResponses();
+      const invitees = store.listInvitees();
+      const people = attendingPeople(store.listResponses(), invitees).people; // includes people picked by a colleague
       if (store.getPlan()?.sentAt) return redirect(res, `${base}/review`); // locked once sent
-      if (settings && responses.length > 0) store.savePlan(makePlan(responses, settings.tableSize, { invitees: store.listInvitees() }), now());
+      if (settings && people.length > 0) store.savePlan(makePlan(people, settings.tableSize, { invitees }), now());
       return redirect(res, `${base}/plan`);
     }
 

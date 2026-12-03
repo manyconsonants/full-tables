@@ -11,6 +11,8 @@ import {
 } from "./review.ts";
 import { attendeePage, linkNotFoundPage, outboxPage, sendSection } from "./review-views.ts";
 import { requestsSection, reviewPage, type ReviewModel } from "./review-page.ts";
+import { attendingPeople } from "./attendees.ts";
+import { isValidEmail } from "./core.ts";
 
 export type ReviewOptions = {
   /** Base of attendees' personal links, e.g. https://tables.example.org. */
@@ -32,12 +34,20 @@ export function createReviewRoutes(store: Store, opts: ReviewOptions) {
   // If the app stopped mid-send, pick up where it left off (without a key they become "kept" as usual).
   if (store.listOutbox({ status: "queued" }).length > 0) deliverInBackground();
 
+  /** Everyone attending: form sign-ups plus people a colleague picked as a tablemate. */
+  const attending = () => attendingPeople(store.listResponses(), store.listInvitees()).people;
+
+  /** Seated people the invite list has no email for: the organiser passes their link on. */
+  function noEmailPeople(tables: { email: string; name: string }[][]): { name: string; link: string }[] {
+    return tables.flat().filter((s) => !isValidEmail(s.email)).map((s) => ({ name: s.name, link: `/me/${store.tokenFor(s.email)}` }));
+  }
+
   /** Sign-ups added or changed since the plan was made. */
   function changedSince(): number {
     const saved = store.getPlan();
     if (!saved) return 0;
     const inPlan = new Set(saved.plan.tables.flat().map((s) => s.email));
-    return store.listResponses().filter((r) => !inPlan.has(r.email) || r.updatedAt > saved.createdAt).length;
+    return attending().filter((r) => !inPlan.has(r.email) || r.updatedAt > saved.createdAt).length;
   }
 
   function checkFirstSend() {
@@ -63,7 +73,7 @@ export function createReviewRoutes(store: Store, opts: ReviewOptions) {
     if (!settings || !saved || saved.sentAt || checkFirstSend().blockers.length > 0) return false;
     if (!store.markPlanSent(now())) return false;
     const seating = seatingByEmail(saved.plan.tables);
-    const names = new Map(store.listResponses().map((r) => [r.email, r.name]));
+    const names = new Map(attending().map((r) => [r.email, r.name]));
     store.queueMessages(
       [...seating].map(([email, s]) =>
         firstPlanMessage({ email, name: names.get(email) ?? email, seating: s, link: linkFor(email), reviewDeadline: settings.reviewDeadline }),
@@ -79,7 +89,7 @@ export function createReviewRoutes(store: Store, opts: ReviewOptions) {
     const saved = store.getPlan()!;
     const settings = store.getSettings()!;
     const working = store.getWorking()!;
-    const responses = store.listResponses();
+    const responses = attending();
     const people = responses.map((r) => ({ email: r.email, name: r.name }));
     const check = checkTables(working, settings.tableSize, resolveAvoids(responses, store.listInvitees()), people);
     const open = !saved.finalAt && changeWindowOpen(settings, saved.sentAt, now());
@@ -203,6 +213,7 @@ export function createReviewRoutes(store: Store, opts: ReviewOptions) {
         failed: outbox.filter((m) => m.status === "failed"),
         sending: delivery.busy,
         reasonNeededFor: Number.isInteger(reason) && reason > 0 ? reason : null,
+        noEmail: noEmailPeople(st.working.tables),
       }));
       return true;
     }
@@ -216,7 +227,7 @@ export function createReviewRoutes(store: Store, opts: ReviewOptions) {
     const saved = store.getPlan();
     const settings = store.getSettings();
     if (!email || !saved?.sentAt || !settings) return send(res, 404, linkNotFoundPage());
-    const person = store.listResponses().find((r) => r.email === email);
+    const person = attending().find((r) => r.email === email);
     // Before the final plan they see what they were sent; after it, their final table.
     const working = store.getWorking()!;
     const tables = saved.finalAt ? working.tables : saved.plan.tables;

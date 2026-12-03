@@ -31,9 +31,12 @@ export function tablesNeeded(signedUp: number, tableSize: number = DEFAULT_TABLE
 }
 
 /** e.g. "187 signed up, 19 tables needed". */
-export function countLine(signedUp: number, tableSize: number = DEFAULT_TABLE_SIZE): string {
-  const tables = tablesNeeded(signedUp, tableSize);
-  return `${signedUp} signed up, ${tables} ${tables === 1 ? "table" : "tables"} needed`;
+export function countLine(signedUp: number, tableSize: number = DEFAULT_TABLE_SIZE, pickedByColleague = 0): string {
+  const total = signedUp + pickedByColleague;
+  const tables = tablesNeeded(total, tableSize);
+  const tablesText = `${tables} ${tables === 1 ? "table" : "tables"} needed`;
+  if (pickedByColleague === 0) return `${signedUp} signed up, ${tablesText}`;
+  return `${signedUp} signed up + ${pickedByColleague} picked by a colleague = ${total} attending, ${tablesText}`;
 }
 
 /** Emails that differ only in case or surrounding spaces are the same person. */

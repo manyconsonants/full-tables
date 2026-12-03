@@ -27,6 +27,8 @@ export type ReviewModel = {
   failed: OutboxMessage[];
   sending: boolean;
   reasonNeededFor: number | null; // a "not possible" sent without a reason
+  /** Seated people with no email on the invite list (picked by a colleague): links to pass on by hand. */
+  noEmail?: { name: string; link: string }[];
 };
 
 const tableName = (t: number | "removed" | null) => (t === null ? "no table" : t === "removed" ? "removed" : `table ${t}`);
@@ -97,7 +99,7 @@ function deliverySection(m: ReviewModel): string {
     d.sent ? `${d.sent} sent` : "",
     d.queued ? `${d.queued} ${m.sending ? "still sending" : "not sent yet"}` : "",
     d.failed ? `<span class="bad">${d.failed} failed</span>` : "",
-    d.kept ? `${d.kept} kept in the outbox (no email key)` : "",
+    d.kept ? `${d.kept} kept in the outbox, not emailed` : "",
   ].filter(Boolean);
   return `<section id="delivery">
     <h2>Messages</h2>
@@ -106,7 +108,10 @@ function deliverySection(m: ReviewModel): string {
     ${(d.failed || d.queued) && !m.sending
       ? `<form method="post" action="${esc(m.base)}/review/retry" class="buttons"><button type="submit">Send remaining</button></form>`
       : m.sending ? `<p class="hint">Sending now. Reload to see progress.</p>` : ""}
-    ${d.kept ? `<p class="hint">Nothing was emailed. Each person's message, with their personal link, is in the outbox.</p>` : ""}
+    ${d.kept ? `<p class="hint">Messages are kept, not emailed, when no email key is set or the invite list has no email for that person. Each one, with the person's personal link, is in the outbox.</p>` : ""}
+    ${m.noEmail?.length ? `<h3>No email: tell these people yourself</h3>
+      <p class="hint">A colleague picked them as a tablemate, and the invite list has no email for them. Send each one their personal link.</p>
+      <ul class="plain">${m.noEmail.map((p) => `<li>${esc(p.name)}: <a href="${esc(p.link)}">their personal page</a></li>`).join("")}</ul>` : ""}
   </section>`;
 }
 
