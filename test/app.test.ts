@@ -4,6 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createApp } from "../src/app.ts";
 import { openStore, type Store } from "../src/store.ts";
+import { createChecker } from "../src/matcher.ts";
 
 let server: Server;
 let store: Store;
@@ -12,7 +13,7 @@ let page: string;
 
 before(async () => {
   store = openStore(":memory:");
-  server = createServer(createApp(store));
+  server = createServer(createApp(store, { checkSignup: createChecker(null), now: () => new Date("2027-01-05T12:00") }));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   page = `${origin}/organiser/${store.organiserKey()}`;
@@ -23,7 +24,7 @@ const post = (url: string, fields: Record<string, string>) =>
   fetch(url, { method: "POST", body: new URLSearchParams(fields), redirect: "manual" });
 
 test("wrong or missing key gets 404 and no data", async () => {
-  for (const path of ["/", "/organiser", "/organiser/wrong", `/organiser/${store.organiserKey()}x`]) {
+  for (const path of ["/organiser", "/organiser/wrong", `/organiser/${store.organiserKey()}x`]) {
     const r = await fetch(origin + path);
     assert.equal(r.status, 404, path);
   }

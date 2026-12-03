@@ -1,4 +1,5 @@
-import type { EventSettings, SettingsInput } from "./core.ts";
+import { MAX_SIT_WITH, type EventSettings, type Signup, type SettingsInput, type SignupInput } from "./core.ts";
+import type { SignupCheck } from "./matcher.ts";
 import type { Response } from "./store.ts";
 
 export function esc(s: string): string {
@@ -7,6 +8,81 @@ export function esc(s: string): string {
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const deadlineText = (local: string) =>
+  new Date(local).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const CSS = `
+  :root { --ink:#1d2330; --muted:#69707d; --line:#e2e5ea; --bg:#f7f8fa; --card:#fff; --accent:#2457c5; --bad:#b42318; --good:#1a7f45; --amber:#9a5b00; --amber-bg:#fff6e5; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+  main.narrow { max-width: 560px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; margin-top:20px; }
+  .muted { color:var(--muted); }
+  form.grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; align-items:start; }
+  form.stack { display:flex; flex-direction:column; gap:16px; }
+  .field { display:flex; flex-direction:column; gap:4px; font-size:.9rem; }
+  .field input, .field textarea { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+  .field textarea { min-height: 7.5em; resize: vertical; }
+  .hint { color:var(--muted); font-size:.85rem; }
+  .has-error input, .has-error textarea { border-color: var(--bad); }
+  .error { color:var(--bad); font-size:.85rem; }
+  .buttons { display:flex; gap:12px; flex-wrap:wrap; }
+  button { font:inherit; padding:9px 16px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; align-self:end; }
+  button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .notice { color:var(--good); margin:12px 0 0; }
+  .count { font-size:1.6rem; font-weight:600; margin:0 0 12px; }
+  .flag { background:var(--amber-bg); border-left:4px solid var(--amber); padding:10px 12px; border-radius:4px; margin:0 0 10px; }
+  ul.plain { list-style:none; padding:0; margin:0; }
+  ul.plain li { padding:4px 0; }
+  table { width:100%; border-collapse:collapse; font-size:.92rem; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  .num { width:3em; color:var(--muted); }
+  .when { white-space:nowrap; }
+  @media (max-width: 560px) { td:nth-child(3), th:nth-child(3) { display:none; } }
+`;
+
+function layout(title: string, body: string, opts: { narrow?: boolean; script?: string } = {}): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>${esc(title)}</title>
+<style>${CSS}</style>
+</head>
+<body>
+<main${opts.narrow ? ' class="narrow"' : ""}>
+${body}
+</main>
+${opts.script ? `<script>${opts.script}</script>` : ""}
+</body>
+</html>`;
+}
+
+function field(name: string, label: string, type: string, value: string | undefined, error: string | undefined, extra = "") {
+  return `<label class="field${error ? " has-error" : ""}">
+      <span>${label}</span>
+      <input name="${name}" type="${type}" value="${esc(value ?? "")}" ${extra}>
+      ${error ? `<span class="error">${esc(error)}</span>` : ""}
+    </label>`;
+}
+
+function textarea(name: string, label: string, hint: string, value: string | undefined, error: string | undefined) {
+  return `<label class="field${error ? " has-error" : ""}">
+      <span>${label}</span>
+      <span class="hint">${hint}</span>
+      <textarea name="${name}" rows="5">${esc(value ?? "")}</textarea>
+      ${error ? `<span class="error">${esc(error)}</span>` : ""}
+    </label>`;
+}
+
+// ---------- Organiser ----------
 
 export function responsesSection(count: string, responses: Response[]): string {
   const rows = responses
@@ -23,7 +99,7 @@ export function responsesSection(count: string, responses: Response[]): string {
     }`;
 }
 
-type PageModel = {
+type OrganiserModel = {
   base: string;
   form: SettingsInput;
   errors: Partial<Record<keyof EventSettings, string>>;
@@ -33,59 +109,18 @@ type PageModel = {
   responses: Response[];
 };
 
-function field(name: keyof EventSettings, label: string, type: string, value: string | undefined, error: string | undefined, extra = "") {
-  return `<label class="field${error ? " has-error" : ""}">
-      <span>${label}</span>
-      <input name="${name}" type="${type}" value="${esc(value ?? "")}" ${extra} required>
-      ${error ? `<span class="error">${esc(error)}</span>` : ""}
-    </label>`;
-}
-
-export function organiserPage(m: PageModel): string {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<title>Full tables: organiser</title>
-<style>
-  :root { --ink:#1d2330; --muted:#69707d; --line:#e2e5ea; --bg:#f7f8fa; --card:#fff; --accent:#2457c5; --bad:#b42318; --good:#1a7f45; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
-  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
-  h1 { font-size: 1.5rem; margin: 0 0 4px; }
-  h2 { font-size: 1.1rem; margin: 0 0 12px; }
-  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; margin-top:20px; }
-  .muted { color:var(--muted); }
-  form { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; align-items:start; }
-  .field { display:flex; flex-direction:column; gap:4px; font-size:.9rem; }
-  .field input { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
-  .has-error input { border-color: var(--bad); }
-  .error { color:var(--bad); font-size:.85rem; }
-  button { font:inherit; padding:9px 16px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; align-self:end; }
-  .notice { color:var(--good); margin:12px 0 0; }
-  .count { font-size:1.6rem; font-weight:600; margin:0 0 12px; }
-  table { width:100%; border-collapse:collapse; font-size:.92rem; }
-  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
-  th { color:var(--muted); font-weight:500; }
-  .num { width:3em; color:var(--muted); }
-  .when { white-space:nowrap; }
-  @media (max-width: 560px) { td:nth-child(3), th:nth-child(3) { display:none; } }
-</style>
-</head>
-<body>
-<main>
+export function organiserPage(m: OrganiserModel): string {
+  const body = `
   <h1>Full tables</h1>
   <p class="muted">Organiser page. Keep this link private: anyone with it can change the event.</p>
 
   <section>
     <h2>Event setup</h2>
-    ${m.isSetUp ? "" : `<p class="muted">Not set up yet. Choose a table size and both deadlines.</p>`}
-    <form method="post" action="${esc(m.base)}/settings" novalidate>
-      ${field("tableSize", "People per table", "number", m.form.tableSize, m.errors.tableSize, 'min="2" step="1"')}
-      ${field("signupDeadline", "Sign-up deadline", "datetime-local", m.form.signupDeadline, m.errors.signupDeadline)}
-      ${field("reviewDeadline", "Review deadline", "datetime-local", m.form.reviewDeadline, m.errors.reviewDeadline)}
+    ${m.isSetUp ? `<p class="muted">Sign-up form for attendees: <a href="/signup">/signup</a></p>` : `<p class="muted">Not set up yet. Choose a table size and both deadlines. The sign-up form opens once you save.</p>`}
+    <form class="grid" method="post" action="${esc(m.base)}/settings" novalidate>
+      ${field("tableSize", "People per table", "number", m.form.tableSize, m.errors.tableSize, 'min="2" step="1" required')}
+      ${field("signupDeadline", "Sign-up deadline", "datetime-local", m.form.signupDeadline, m.errors.signupDeadline, "required")}
+      ${field("reviewDeadline", "Review deadline", "datetime-local", m.form.reviewDeadline, m.errors.reviewDeadline, "required")}
       <button type="submit">Save</button>
     </form>
     ${m.saved ? `<p class="notice" role="status">Saved.</p>` : ""}
@@ -94,17 +129,95 @@ export function organiserPage(m: PageModel): string {
   <section>
     <h2>Responses</h2>
     <div id="responses" aria-live="polite">${responsesSection(m.count, m.responses)}</div>
-  </section>
-</main>
-<script>
+  </section>`;
   // Keep the count and list live without touching the setup form.
-  setInterval(async () => {
+  const script = `setInterval(async () => {
     try {
       const r = await fetch(${JSON.stringify(m.base + "/responses")}, { cache: "no-store" });
       if (r.ok) document.getElementById("responses").innerHTML = await r.text();
     } catch {}
-  }, 15000);
-</script>
-</body>
-</html>`;
+  }, 15000);`;
+  return layout("Full tables: organiser", body, { script });
+}
+
+// ---------- Attendee sign-up ----------
+
+export function signupClosedPage(status: "not_set_up" | "closed"): string {
+  const msg =
+    status === "closed"
+      ? "Sign-up has closed. If you need to change something, contact the organiser."
+      : "Sign-up isn't open yet. Check back soon.";
+  return layout("Sign up", `<h1>Sign up</h1><section><p>${msg}</p></section>`, { narrow: true });
+}
+
+export function signupFormPage(m: {
+  form: SignupInput;
+  errors: Partial<Record<keyof Signup, string>>;
+  deadline: string;
+  notice?: string;
+}): string {
+  const body = `
+  <h1>Sign up</h1>
+  <p class="muted">Sign-up closes ${esc(deadlineText(m.deadline))}. Already signed up? Send this again with the same email to change your answers.</p>
+  ${m.notice ? `<p class="flag">${esc(m.notice)}</p>` : ""}
+  <section>
+    <form class="stack" method="post" action="/signup" novalidate>
+      ${field("name", "Your name", "text", m.form.name, m.errors.name, 'autocomplete="name" required')}
+      ${field("email", "Your email", "email", m.form.email, m.errors.email, 'autocomplete="email" required')}
+      <p class="hint" style="margin:-10px 0 0">Only used to update your answers and to tell you your table.</p>
+      ${textarea("wantWith", "Who do you want to sit with?", `Optional. One name per line, up to ${MAX_SIT_WITH} people. Their full name helps.`, m.form.wantWith, m.errors.wantWith)}
+      ${textarea("avoid", "Anyone you'd rather not sit with?", "Optional. One name per line. Only the organiser sees this.", m.form.avoid, m.errors.avoid)}
+      <div class="buttons"><button type="submit" name="action" value="check">Sign up</button></div>
+    </form>
+  </section>`;
+  return layout("Sign up", body, { narrow: true });
+}
+
+const q = (s: string) => `“${esc(s)}”`;
+const orList = (names: string[]) => names.map(esc).join(names.length === 2 ? " or " : ", ");
+
+export function signupCheckPage(m: { token: string; signup: Signup; check: SignupCheck }): string {
+  const flags: string[] = [];
+  for (const name of m.check.possiblySelf) {
+    flags.push(
+      `Someone named <strong>${esc(name)}</strong> has already signed up. If that's you, go back and use the same email you used then, so you don't end up with two seats.`,
+    );
+  }
+  for (const n of m.check.names) {
+    const list = n.kind === "want" ? "sit with" : "avoid";
+    if (n.status === "ambiguous") flags.push(`${q(n.typed)} (${list}) could be ${orList(n.candidates)}. Go back and type their full name.`);
+    if (n.status === "not_found")
+      flags.push(`${q(n.typed)} (${list}) hasn't signed up yet. That's fine if they'll sign up later; otherwise check the spelling.`);
+  }
+  const matched = m.check.names.filter((n) => n.status === "matched");
+
+  const body = `
+  <h1>Check before you sign up</h1>
+  <p class="muted">Nothing is saved yet. You can fix these or sign up as is.</p>
+  <section>
+    ${flags.map((f) => `<p class="flag">${f}</p>`).join("")}
+    ${
+      matched.length > 0
+        ? `<h2>We matched</h2><ul class="plain">${matched.map((n) => `<li>${q(n.typed)} → ${esc(n.candidates[0])}${n.kind === "avoid" ? " (avoid)" : ""}</li>`).join("")}</ul>`
+        : ""
+    }
+  </section>
+  <form method="post" action="/signup">
+    <input type="hidden" name="token" value="${esc(m.token)}">
+    <div class="buttons" style="margin-top:20px">
+      <button type="submit" name="action" value="edit" class="secondary">Go back and edit</button>
+      <button type="submit" name="action" value="confirm">Sign up as is</button>
+    </div>
+  </form>`;
+  return layout("Check your sign-up", body, { narrow: true });
+}
+
+export function signupDonePage(m: { name: string; outcome: "added" | "updated" }): string {
+  const body = `
+  <h1>${m.outcome === "updated" ? "Answers updated" : "You're signed up"}</h1>
+  <section>
+    <p>Thanks, ${esc(m.name)}. ${m.outcome === "updated" ? "We've replaced your earlier answers." : "We'll email you your table and tablemates after sign-up closes."}</p>
+    <p class="muted">To change your answers before sign-up closes, sign up again with the same email.</p>
+  </section>`;
+  return layout("Signed up", body, { narrow: true });
 }

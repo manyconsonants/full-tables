@@ -1,9 +1,28 @@
-// HTTP handling for the organiser pages. No framework: node:http plus server-rendered HTML.
+// HTTP handling. No framework: node:http plus server-rendered HTML.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { timingSafeEqual } from "node:crypto";
-import { countLine, DEFAULT_TABLE_SIZE, type SettingsInput, validateSettings } from "./core.ts";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  countLine,
+  DEFAULT_TABLE_SIZE,
+  type SettingsInput,
+  type Signup,
+  type SignupInput,
+  signupStatus,
+  validateSettings,
+  validateSignup,
+} from "./core.ts";
+import { type CheckSignup, hasFlags, type SignupCheck } from "./matcher.ts";
 import type { Store } from "./store.ts";
-import { organiserPage, responsesSection } from "./views.ts";
+import { organiserPage, responsesSection, signupCheckPage, signupClosedPage, signupDonePage, signupFormPage } from "./views.ts";
+
+export type AppOptions = {
+  checkSignup: CheckSignup;
+  now?: () => Date;
+};
+
+/** A sign-up waiting for the signer to look at its flags. Kept in memory; lost on restart. */
+type Pending = { signup: Signup; check: SignupCheck; expires: number };
+const PENDING_TTL_MS = 30 * 60 * 1000;
 
 function sameKey(given: string, actual: string): boolean {
   const a = Buffer.from(given);
@@ -30,11 +49,80 @@ function send(res: ServerResponse, status: number, body: string, type = "text/ht
   res.end(body);
 }
 
+function redirect(res: ServerResponse, location: string) {
+  res.writeHead(303, { Location: location, "Referrer-Policy": "no-referrer" });
+  res.end();
+}
+
 const notFound = (res: ServerResponse) => send(res, 404, "Not found", "text/plain; charset=utf-8");
 
-export function createApp(store: Store) {
+const toForm = (s: Signup): SignupInput => ({ name: s.name, email: s.email, wantWith: s.wantWith.join("\n"), avoid: s.avoid.join("\n") });
+
+export function createApp(store: Store, opts: AppOptions) {
+  const now = opts.now ?? (() => new Date());
+  const pending = new Map<string, Pending>();
+
+  function takePending(token: string | undefined): Pending | undefined {
+    const t = Date.now();
+    for (const [k, p] of pending) if (p.expires < t) pending.delete(k);
+    if (!token) return undefined;
+    const p = pending.get(token);
+    pending.delete(token);
+    return p;
+  }
+
+  function save(res: ServerResponse, signup: Signup, check: SignupCheck) {
+    const outcome = store.upsertResponse({
+      email: signup.email,
+      name: signup.name,
+      wantWith: signup.wantWith,
+      avoid: signup.avoid,
+      matches: check.names.map(({ typed, kind, status, matchedEmail }) => ({ typed, kind, status, matchedEmail })),
+    }, now());
+    return send(res, 200, signupDonePage({ name: signup.name, outcome }));
+  }
+
+  async function handleSignup(req: IncomingMessage, res: ServerResponse) {
+    const settings = store.getSettings();
+    const status = signupStatus(settings, now());
+    if (status !== "open" || !settings) return send(res, status === "closed" ? 410 : 200, signupClosedPage(status));
+    const deadline = settings.signupDeadline;
+
+    if (req.method === "GET") return send(res, 200, signupFormPage({ form: {}, errors: {}, deadline }));
+    if (req.method !== "POST") return notFound(res);
+
+    const form = await readForm(req);
+
+    if (form.action === "confirm" || form.action === "edit") {
+      const p = takePending(form.token);
+      if (!p) {
+        return send(res, 200, signupFormPage({ form: {}, errors: {}, deadline, notice: "That took too long and wasn't saved. Please fill in the form again." }));
+      }
+      if (form.action === "edit") return send(res, 200, signupFormPage({ form: toForm(p.signup), errors: {}, deadline }));
+      return save(res, p.signup, p.check);
+    }
+
+    const input: SignupInput = { name: form.name, email: form.email, wantWith: form.wantWith, avoid: form.avoid };
+    const result = validateSignup(input);
+    if (!result.ok) return send(res, 400, signupFormPage({ form: input, errors: result.errors, deadline }));
+
+    const signup = result.value;
+    const others = store.listResponses().filter((r) => r.email !== signup.email).map((r) => ({ email: r.email, name: r.name }));
+    const check = await opts.checkSignup({ signerName: signup.name, wantWith: signup.wantWith, avoid: signup.avoid, others });
+    if (!hasFlags(check)) return save(res, signup, check);
+
+    takePending(undefined); // prune expired
+    const token = randomBytes(16).toString("base64url");
+    pending.set(token, { signup, check, expires: Date.now() + PENDING_TTL_MS });
+    return send(res, 200, signupCheckPage({ token, signup, check }));
+  }
+
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
+
+    if (url.pathname === "/" && req.method === "GET") return redirect(res, "/signup");
+    if (url.pathname === "/signup") return handleSignup(req, res);
+
     const m = url.pathname.match(/^\/organiser\/([^/]+)(\/settings|\/responses)?$/);
     if (!m || !sameKey(m[1], store.organiserKey())) return notFound(res);
     const base = `/organiser/${m[1]}`;
@@ -69,8 +157,7 @@ export function createApp(store: Store) {
         return send(res, 400, organiserPage({ base, form: input, errors: result.errors, saved: false, isSetUp: store.getSettings() !== null, ...view() }));
       }
       store.saveSettings(result.value);
-      res.writeHead(303, { Location: `${base}?saved`, "Referrer-Policy": "no-referrer" });
-      return void res.end();
+      return redirect(res, `${base}?saved`);
     }
 
     return notFound(res);
