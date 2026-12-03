@@ -1,0 +1,13 @@
+{
+  "name": "full-tables",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Seats everyone at a large event into full tables with the people they asked for.",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.ts",
+    "seed": "node scripts/seed.ts",
+    "test": "node --test \"test/**/*.test.ts\""
+  }
+}

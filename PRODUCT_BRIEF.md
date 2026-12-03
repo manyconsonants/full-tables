@@ -1,0 +1,66 @@
+# Full tables: product brief
+**In one line:** Gets everyone at a large seated event into full tables with the people they asked for, without the organiser matching them by hand.
+
+## Problem
+Organisers of large seated events with tables of 10 can't get everyone into full, workable tables. A typical event has about 200 attendees, so about 20 tables (my estimate from running past events, not yet checked against a sign-up count). Attendees self-assign in a shared sheet that allows partial, overfilled and duplicate tables, and lets people be removed without noticing. The organiser then matches leftovers and splits groups by hand (by my guess several hours, not yet measured), and attendees don't know who they're sitting with.
+
+## Evidence
+- You've run this sign-up yourself and seen partial tables, overfilled tables, extra tables, people with no group, duplicates and silent deletions.
+- Event size: about 200 people (about 20 tables of 10). This is my estimate from running past events, not a checked figure; I'll confirm it against last event's final sign-up count.
+- Not checked yet: how long the clean-up takes. "Several hours" is a guess, not a measurement; I'll log my time on the next event.
+
+## Success
+- **Metric:** Hours the organiser spends fixing assignments by hand before the event.
+- **Today:** Not measured. "Several hours" is a guess; I'll log it on the next event.
+- **Target:** Under 30 minutes next event, all ~20 tables at exactly 10, nobody without a table.
+- **Must not get worse:**
+  - Share of attendees seated with at least one person they asked for. There is no baseline (the old sheet never recorded who people asked for), so the first event uses 90% as an aim, not a floor. The 90% is my own call, not measured evidence. If a plan comes in below 90%, I look through the flagged people before sending, but I don't stop the event over it; I note the real number and use it as the baseline next time. How to check: the tool shows this count on the plan before it is sent.
+  - Nobody seated with someone they asked to avoid. This one is a hard floor. How to check: the tool checks every table against the avoid list before anything is sent and blocks sending if the count is above zero.
+
+## Riskiest bet
+Attendees will accept being placed, with their group merged or split, as long as they sit with people they asked for.
+- **Test:** Ask 5 past attendees to list who they'd want to sit with. Then, using their answers and last event's sheet, hand-make a plan of 10s and show each person their table. Ask if they'd change tables.
+- **Pass mark:** 4 of 5 accept without asking to move.
+- **Result:** not run yet
+
+## First version
+One automatic plan, one chance for attendees to ask for a change, and the organiser's own manual edits. No automatic re-pack.
+
+**Seating rule:** seats come first. Everyone gets a seat and every table has exactly 10 (if the total isn't a multiple of 10, the last table holds the remainder). Requests give way when they have to: a group of 13 is split 7/6, both halves are seated, and the split is flagged with the reason. "Flagged" never means unseated.
+
+1. As the organiser, I set up the form with tables of 10, a sign-up deadline and a review deadline. Done when I can see a responses list with one row per email and a live count (e.g. "187 signed up, 19 tables needed").
+2. As an attendee, I give my name, who I want to sit with (up to 9 people, one table's worth) and anyone to avoid. Done when my answers are stored separately from the seating, and a second sign-up with my email updates my row instead of adding a new one.
+3. As the organiser, I click Make plan. Done when every attendee has a seat, every table has 10 (except a remainder table), and every split group or unmet request is flagged with the reason.
+4. As an attendee, I get my table and tablemates with one "Request a change" link, open for 2 days. Done when any request I send shows up in the organiser's list. No reply is needed if I'm happy, so there's nothing else to track.
+5. As the organiser, I see change requests in one list, move people by hand, and send the final plan. Done when everyone has their final table and tablemates and the avoid check shows zero.
+
+**Build decisions:**
+- Small web app: Node + TypeScript, a SQLite file for storage, pages rendered on the server. Runs on the organiser's laptop for now; hosting so attendees can reach the form comes later.
+- One event at a time, one organiser. Organiser pages are reached by a private link with a random key; no accounts or passwords.
+- Each attendee may name up to 9 people to sit with (one full table's worth).
+
+**Why the change step stays:** It's a single link on the message attendees already get, not a second planning pass. It only adds a change list and manual swaps. It keeps attendees' say in where they sit, which is the riskiest bet. If even this proves too much to build, the fallback is the same message with "reply to this email to ask for a change".
+
+## Walkthrough
+1. You open a sign-up form and set tables of 10, a sign-up deadline and a review deadline.
+2. About 200 attendees give their name, who they want to sit with and optionally who to avoid. Duplicates are caught by email.
+3. After the deadline, "Make plan" seats everyone at ~20 tables of 10, keeps groups together where they fit, and flags splits and unmet requests.
+4. Each attendee gets their table and tablemates with a "Request a change" link open for 2 days. No reply is needed if they're happy.
+5. You see change requests in one list and swap people between tables by hand (no automatic re-pack). The tool shows each table's count and the avoid check as you go.
+6. You click "Send final plan" and everyone gets their final table and tablemates. No further rounds.
+
+If it goes wrong: split groups and unmet requests show in amber with the reason ("group of 13 split 7/6"), but everyone stays seated. A change request you can't meet without breaking another table or an avoid rule stays where it is: you mark it "not possible", the person keeps their original table, and the final message tells them why. Someone removed or edited by mistake is logged and the person is told, so nobody silently drops off. If seats run short you see how many have none before anything is sent.
+
+## Not building
+- Automatic re-packing after change requests; changes are made by hand.
+- Tracking "looks good" replies or chasing people who don't respond.
+- Reminders or chasing people who haven't signed up.
+- Anything beyond who sits where, such as payments or dietary needs.
+- A second review round, or attendees picking their own slots.
+
+## Open questions
+- How long the clean-up takes today, which is still a guess.
+- Is ~200 right? Confirm against last event's final sign-up count.
+- Is 90% the right aim? It's my call; replace it with the real number after the first event.
+- How many change requests to expect from ~200 people, and whether handling them by hand still fits in 30 minutes.
+- Whether 4 of 5 holds once real attendees see a plan made for them.
