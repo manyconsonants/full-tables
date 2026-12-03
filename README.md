@@ -84,16 +84,18 @@ Fill the list with sample sign-ups:
 npm run seed
 ```
 
-This loads the sample invite list (240 people) if none is loaded, then signs up 187 of them in friend groups of different sizes. Most picked themselves and their friends from the list; some kept a typed name (a nickname or first name only), and a few picked someone who never signs up. It then signs 5 of them up again with the same email in capitals. The organiser page should show **187 signed up, 19 tables needed**, with each person's requests (✓ marks names picked from the list).
+This loads the sample invite list (240 people) if none is loaded, then signs up 187 of them in friend groups of different sizes. Everyone picked their own name from the list; most also picked their friends, some kept a typed name (a nickname or first name only), and a few picked a colleague who never fills in the form. Picking a colleague signs them up too, so those 10 are attending as well. It then signs 5 people up again with the same email in capitals. The organiser page should show **187 signed up + 10 picked by a colleague = 197 attending, 20 tables needed**, with each person's requests (✓ marks names picked from the list) and a "Picked by a colleague" list.
 
 Then open the sign-up form and try typing, for example:
-- Your name "Annie Lee": the AI should suggest Ann Lee, and since Ann Lee has signed up, warn you before submitting.
+- Your name "Annie Lee": the AI should suggest Ann Lee. Since Ann Lee has already signed up with another email, the form says so, and signing up as her is refused.
+- Your name "Vincent Kumar": he was picked by Marcus Wong but hasn't filled in the form, so he can sign up himself and add his own answers.
+- Your name typed as someone not on the list: the form asks you to pick your name from the invite list.
 - Sit with "Bob Tan": the AI should suggest Robert Tan. "Grace" asks "Which Grace?" and says how many Graces are on the list.
 - Sit with someone made up: "Not on the invite list", and what you typed is kept.
 
-To see seating, click **Seating plan** on the organiser page, then **Make plan**. With the sample data you should see 18 tables of 10 and one of 7, and about 84% of people who asked for someone seated with at least one of them. That is below the 90% aim because some sample people typed only a first name, which can't be matched to one person, and some picked colleagues who never signed up.
+To see seating, click **Seating plan** on the organiser page, then **Make plan**. With the sample data you should see 19 tables of 10 and one of 7, everyone picked by a colleague seated with whoever picked them, and about 89% of people who asked for someone seated with at least one of them. That is below the 90% aim because some sample people typed only a first name, which can't be matched to one person.
 
-To send it, set the review deadline at least 2 days ahead, then click **Send plan to 187 people** under the plan. Sending is blocked while there are avoid conflicts or once the review deadline has passed, and it locks the plan: **Seating plan** now opens the **Review** page instead. With no email key, click **See the outbox**, open a message, and follow **their page** to see what that attendee sees. Send a change request there, and it appears under **Change requests** on the review page (the list refreshes by itself). After the review deadline the link still shows the table but takes no more requests.
+To send it, set the review deadline at least 2 days ahead, then click **Send plan to 197 people** under the plan. Sending is blocked while there are avoid conflicts or once the review deadline has passed, and it locks the plan: **Seating plan** now opens the **Review** page instead. With no email key, click **See the outbox**, open a message, and follow **their page** to see what that attendee sees. Send a change request there, and it appears under **Change requests** on the review page (the list refreshes by itself). After the review deadline the link still shows the table but takes no more requests.
 
 Then, on the **Review** page:
 - **Change requests** lists every request with the person's table now. Move them with the table picker in their row, then **Mark done**, or type a reason and click **Not possible**: they keep their table and the final message tells them why. **Reopen** undoes either.

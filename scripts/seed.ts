@@ -47,14 +47,14 @@ function signupFor(n: number): ResponseInput {
   const start = groupStart[n];
   const friends = n > start ? [n - 1, ...(n - 2 >= start && n % 3 === 0 ? [n - 2] : [])] : [];
   const matches = friends.map((j) => nameFor(n, j, "want"));
-  // A few pick a colleague who never signs up.
+  // A few pick a colleague who never fills in the form: picking them signs them up.
   if (n % 17 === 9) matches.push({ typed: dept[230 + (n % 10)].name, kind: "want", status: "picked", matchedEmail: null, inviteeKey: invitees[230 + (n % 10)].key });
   // A few ask to avoid someone in another group.
   if (n % 25 === 20) matches.push({ ...nameFor(n, n - 15, "avoid"), status: "picked", typed: dept[n - 15].name, inviteeKey: invitees[n - 15].key });
   return {
     email: dept[n].email,
     name: dept[n].name,
-    selfKey: n % 9 === 4 ? null : invitees[n].key, // some type their own name instead of picking it
+    selfKey: invitees[n].key, // everyone picks their own name from the list
     wantWith: matches.filter((m) => m.kind === "want").map((m) => m.typed),
     avoid: matches.filter((m) => m.kind === "avoid").map((m) => m.typed),
     matches,
@@ -68,7 +68,7 @@ if (store.listInvitees().length === 0) {
   console.log(`Loaded the sample invite list (${invitees.length} people).`);
 }
 const start = store.countResponses();
-const end = Math.min(start + count, 230); // the last 10 never sign up
+const end = Math.min(start + count, 230); // the last 10 never fill in the form (some are picked by colleagues)
 
 for (let n = start; n < end; n++) {
   store.upsertResponse(signupFor(n));
