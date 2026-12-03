@@ -47,3 +47,39 @@ export function firstPlanMessage(m: { email: string; name: string; seating: Seat
   ].join("\n");
   return { kind: "first", email: m.email, subject: `Your table: table ${m.seating.table}`, body };
 }
+
+/**
+ * The final plan. Tells the person if their table changed since the first message (so a
+ * mistaken move never goes unnoticed), and answers each change request they sent.
+ */
+export function finalPlanMessage(m: {
+  email: string;
+  name: string;
+  seating: Seating;
+  firstTable: number | null; // their table in the first plan; null if they weren't in it
+  requests: { status: "open" | "done" | "not_possible"; reason: string | null; text: string }[];
+}): OutgoingMessage {
+  const lines = [`Hi ${m.name},`, "", `Here's your final table. ${tableLine(m.seating)}`];
+  if (m.firstTable !== null && m.firstTable !== m.seating.table) {
+    lines.push("", `Your table has changed from table ${m.firstTable} to table ${m.seating.table}. If you didn't expect that, reply and we'll look into it.`);
+  }
+  for (const r of m.requests) {
+    if (r.status === "done") lines.push("", `You asked: "${r.text}". We've made that change.`);
+    if (r.status === "not_possible") {
+      lines.push("", `You asked: "${r.text}". Sorry, we couldn't do that${r.reason ? `: ${r.reason}` : "."}${r.reason && !/[.!?]$/.test(r.reason) ? "." : ""} Your table is as above.`);
+    }
+  }
+  lines.push("", "This is the final plan. See you there!");
+  return { kind: "final", email: m.email, subject: `Your final table: table ${m.seating.table}`, body: lines.join("\n") };
+}
+
+/** Someone taken off the plan is always told, so nobody silently drops off. */
+export function removedMessage(m: { email: string; name: string }): OutgoingMessage {
+  const body = [
+    `Hi ${m.name},`,
+    "",
+    "You're no longer on the seating plan for this event, so you don't have a table.",
+    "If that's a mistake, reply to this email as soon as you can and we'll find you a seat.",
+  ].join("\n");
+  return { kind: "removed", email: m.email, subject: "You're not on the final seating plan", body };
+}
