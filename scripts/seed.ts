@@ -1,9 +1,9 @@
 // Adds made-up sign-ups so there's something to see, match against and plan.
-// People come in friend groups of varied sizes (some bigger than a table). Each person
-// after the first in a group types the names of one or two friends who signed up before
-// them, sometimes with a typo, nickname or first name only, like real sign-ups.
-// Seeded rows record a match for each typed name the way the AI would (first names
-// only come out as "could be several"); they don't call the AI.
+// Loads the sample department invite list (samples/invite-list.csv, 240 people) if none is
+// loaded yet, then signs up the first N of them. People come in friend groups of varied
+// sizes (some bigger than a table). Most pick themselves and their friends from the invite
+// list; some keep a typed name instead (a typo, nickname or first name only), recorded the
+// way the AI would match it. A few pick someone who never signs up. No AI is called.
 // Usage:
 //   npm run seed                 adds 187 people, plus 5 repeat sign-ups by email
 //   npm run seed -- 40           adds 40 people
@@ -11,53 +11,50 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { inviteeKey } from "../src/invitees.ts";
 import { openStore, type NameMatch, type ResponseInput } from "../src/store.ts";
+import { samplePeople } from "./sample-people.ts";
 
 const args = process.argv.slice(2);
 const trickle = args.includes("--trickle");
 const count = Number(args.find((a) => /^\d+$/.test(a)) ?? 187);
 const dbPath = process.env.DB_PATH ?? "data/full-tables.db";
 
-const first = ["Ann", "Robert", "Wei Ling", "Daniel", "Siti", "Marcus", "Priya", "Jonathan", "Mei", "Aaron",
-  "Nurul", "Kenneth", "Grace", "Hafiz", "Rachel", "Vincent", "Deepa", "Samuel", "Joanne", "Arjun"];
-const last = ["Lee", "Tan", "Ng", "Lim", "Ong", "Koh", "Chan", "Wong", "Goh", "Teo", "Rahman", "Kumar"];
+const dept = samplePeople();
+const invitees = dept.map((p) => ({ key: inviteeKey(p.name, p.email), name: p.name, email: p.email }));
 const nick: Record<string, string> = { Robert: "Bob", Daniel: "Dan", Jonathan: "Jon", Kenneth: "Ken", Samuel: "Sam", Vincent: "Vince" };
-
-const firstOf = (n: number) => first[n % first.length];
-const lastOf = (n: number) => last[Math.floor(n / first.length) % last.length];
-const personName = (n: number) => `${firstOf(n)} ${lastOf(n)}`;
-const email = (n: number) => `guest${n + 1}@example.com`;
 
 /** Friend-group sizes, repeating. 13 is bigger than a table on purpose. */
 const groupSizes = [4, 2, 6, 1, 3, 5, 2, 1, 8, 3, 4, 1, 2, 13, 5, 3, 1, 6, 2, 4, 1, 3, 7, 2, 1];
-const groupStart: number[] = []; // groupStart[n] = index of the first person in n's group
-for (let g = 0, at = 0; at < 2000; g++) {
+const groupStart: number[] = [];
+for (let g = 0, at = 0; at < dept.length; g++) {
   const size = groupSizes[g % groupSizes.length];
-  for (let k = 0; k < size; k++) groupStart[at + k] = at;
+  for (let k = 0; k < size && at + k < dept.length; k++) groupStart[at + k] = at;
   at += size;
 }
 
-/** How person n might type friend j's name, and what the AI would make of it. */
-function typedFor(n: number, j: number): NameMatch {
-  const f = firstOf(j), l = lastOf(j);
-  switch ((n + j) % 5) {
-    case 2: return { typed: `${nick[f] ?? f} ${nick[f] ? l : l[0] + "."}`, kind: "want", status: "matched", matchedEmail: email(j) };
-    case 3: return { typed: `${f} ${l.length > 3 ? l.slice(0, -2) + l.slice(-1) : l + l.slice(-1)}`, kind: "want", status: "matched", matchedEmail: email(j) };
-    case 4: return { typed: f, kind: "want", status: "ambiguous", matchedEmail: null };
-    default: return { typed: personName(j), kind: "want", status: "matched", matchedEmail: email(j) };
+/** How person n names friend j: usually picked from the list, sometimes kept as typed. */
+function nameFor(n: number, j: number, kind: "want" | "avoid"): NameMatch {
+  const f = dept[j];
+  switch ((n + j) % 7) {
+    case 3: return { typed: `${nick[f.first] ?? f.first} ${nick[f.first] ? f.last : f.last[0] + "."}`, kind, status: "matched", matchedEmail: f.email };
+    case 5: return { typed: f.first, kind, status: "ambiguous", matchedEmail: null };
+    default: return { typed: f.name, kind, status: "picked", matchedEmail: null, inviteeKey: invitees[j].key };
   }
 }
 
 function signupFor(n: number): ResponseInput {
   const start = groupStart[n];
   const friends = n > start ? [n - 1, ...(n - 2 >= start && n % 3 === 0 ? [n - 2] : [])] : [];
-  const matches = friends.map((j) => typedFor(n, j));
-  if (n % 17 === 9) matches.push({ typed: "Pat Quinn", kind: "want", status: "not_found", matchedEmail: null });
-  // A few people ask to avoid someone who signed up earlier in another group.
-  if (n % 25 === 20) matches.push({ typed: personName(n - 15), kind: "avoid", status: "matched", matchedEmail: email(n - 15) });
+  const matches = friends.map((j) => nameFor(n, j, "want"));
+  // A few pick a colleague who never signs up.
+  if (n % 17 === 9) matches.push({ typed: dept[230 + (n % 10)].name, kind: "want", status: "picked", matchedEmail: null, inviteeKey: invitees[230 + (n % 10)].key });
+  // A few ask to avoid someone in another group.
+  if (n % 25 === 20) matches.push({ ...nameFor(n, n - 15, "avoid"), status: "picked", typed: dept[n - 15].name, inviteeKey: invitees[n - 15].key });
   return {
-    email: email(n),
-    name: personName(n),
+    email: dept[n].email,
+    name: dept[n].name,
+    selfKey: n % 9 === 4 ? null : invitees[n].key, // some type their own name instead of picking it
     wantWith: matches.filter((m) => m.kind === "want").map((m) => m.typed),
     avoid: matches.filter((m) => m.kind === "avoid").map((m) => m.typed),
     matches,
@@ -66,20 +63,24 @@ function signupFor(n: number): ResponseInput {
 
 mkdirSync(dirname(dbPath), { recursive: true });
 const store = openStore(dbPath);
+if (store.listInvitees().length === 0) {
+  store.replaceInvitees(invitees);
+  console.log(`Loaded the sample invite list (${invitees.length} people).`);
+}
 const start = store.countResponses();
+const end = Math.min(start + count, 230); // the last 10 never sign up
 
-for (let i = 0; i < count; i++) {
-  const n = start + i;
+for (let n = start; n < end; n++) {
   store.upsertResponse(signupFor(n));
   if (trickle) {
-    console.log(`Added ${personName(n)} (${store.countResponses()} signed up)`);
+    console.log(`Added ${dept[n].name} (${store.countResponses()} signed up)`);
     await sleep(3000);
   }
 }
 
 // Repeat sign-ups with the same email (different case) should update rows, not add them.
-if (!trickle && count >= 5) {
-  for (let i = 0; i < 5; i++) store.upsertResponse({ ...signupFor(start + i), email: email(start + i).toUpperCase() });
+if (!trickle && end - start >= 5) {
+  for (let n = start; n < start + 5; n++) store.upsertResponse({ ...signupFor(n), email: dept[n].email.toUpperCase() });
 }
 
 console.log(`Done. ${store.countResponses()} signed up in ${dbPath}.`);
