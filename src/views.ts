@@ -64,7 +64,13 @@ const CSS = `
   .add-person { align-self:start; padding:6px 12px; font-size:.9rem; }
   td.names { font-size:.85rem; }
   td { vertical-align: top; }
-  .scroll { overflow-x:auto; }
+  thead th { position:sticky; top:0; background:var(--card); box-shadow:inset 0 -1px var(--line); }
+  .next-steps { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 24px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 20px; margin-top:16px; }
+  .next-steps p { margin:0; }
+  .next-steps a { overflow-wrap:anywhere; }
+  .go { font-weight:600; }
+  button.small { padding:3px 10px; font-size:.85rem; margin-left:6px; }
+  .filter input { font:inherit; padding:6px 10px; border:1px solid var(--field-line); border-radius:6px; margin-left:8px; max-width:100%; }
   .bad { color:var(--bad); }
   .good { color:var(--good); }
   .bad-flag { background:#fdecea; border-left-color:var(--bad); }
@@ -73,7 +79,10 @@ const CSS = `
   .tables section { margin-top:0; }
   ol.seats { margin:0 0 10px; padding-left:1.4em; }
   .table-card .flag { font-size:.85rem; }
-  @media (max-width: 560px) { td:nth-child(3), th:nth-child(3) { display:none; } }
+  @media (max-width: 560px) {
+    td:nth-child(3), th:nth-child(3), td:nth-child(6), th:nth-child(6) { display:none; }
+    .scroll { overflow-x:auto; }
+  }
 `;
 
 function layout(title: string, body: string, opts: { narrow?: boolean; script?: string } = {}): string {
@@ -115,7 +124,7 @@ function typedNames(r: Response, kind: "want" | "avoid", nameOf: Map<string, str
       const m = r.matches.find((x) => x.kind === kind && x.typed.toLowerCase() === t.toLowerCase());
       if (m?.status === "picked" && m.inviteeKey) {
         return inviteeEmail.has(m.inviteeKey)
-          ? `${esc(t)} <span class="picked" title="Picked from the invite list">✓</span>`
+          ? `${esc(t)} <span class="picked" title="Picked from the invite list" aria-hidden="true">✓</span><span class="sr-only">(picked from the invite list)</span>`
           : `${esc(t)} <span class="muted">(not signed up)</span>`;
       }
       if (m?.status === "matched" && m.matchedEmail) {
@@ -144,7 +153,7 @@ export function responsesSection(count: string, responses: Response[], invitees:
     ${
       responses.length === 0
         ? `<p class="muted">No sign-ups yet.</p>`
-        : `<div class="scroll"><table><thead><tr><th class="num">#</th><th>Name</th><th>Email</th><th>Sit with</th><th>Avoid</th><th>Signed up</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : `<div class="scroll" tabindex="0" role="region" aria-label="Sign-ups"><table><thead><tr><th class="num">#</th><th>Name</th><th>Email</th><th>Sit with</th><th>Avoid</th><th>Signed up</th></tr></thead><tbody>${rows}</tbody></table></div>`
     }`;
 }
 
@@ -175,8 +184,8 @@ function inviteSection(m: OrganiserModel): string {
     ${u && u.problems.length ? `<div class="flag"><p style="margin:0 0 4px">Worth checking:</p><ul style="margin:0;padding-left:1.2em">${u.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
     <form method="post" action="${esc(m.base)}/invitees" class="stack" id="invite-form">
       <label class="field"><span>CSV file</span><input type="file" accept=".csv,text/csv" id="invite-file"></label>
-      <details><summary class="hint">Or paste the CSV text</summary>
-        <textarea name="csv" id="invite-csv" rows="6" style="width:100%;font:inherit;margin-top:6px"></textarea>
+      <details><summary class="hint" id="invite-csv-label">Or paste the CSV text</summary>
+        <textarea name="csv" id="invite-csv" aria-labelledby="invite-csv-label" rows="6" style="width:100%;font:inherit;margin-top:6px"></textarea>
       </details>
       <div class="buttons"><button type="submit">${m.invitees.length ? "Upload and replace list" : "Upload list"}</button></div>
     </form>
@@ -187,10 +196,20 @@ export function organiserPage(m: OrganiserModel): string {
   const body = `
   <h1>Full tables</h1>
   <p class="muted">Organiser page. Keep this link private: anyone with it can change the event.</p>
+  ${
+    m.isSetUp
+      ? `<nav class="next-steps" aria-label="Next steps">
+    <p>Sign-up form to share: <a href="/signup" id="signup-link">/signup</a>
+      <button type="button" class="secondary small" id="copy-link" hidden>Copy link</button>
+      <span id="copy-status" role="status" class="good"></span></p>
+    <p><a href="${esc(m.base)}/plan" class="go">Seating plan →</a></p>
+  </nav>`
+      : ""
+  }
 
   <section>
     <h2>Event setup</h2>
-    ${m.isSetUp ? `<p class="muted">Sign-up form for attendees: <a href="/signup">/signup</a> · <a href="${esc(m.base)}/plan"><strong>Seating plan</strong></a></p>` :`<p class="muted">Not set up yet. Choose a table size and both deadlines. The sign-up form opens once you save.</p>`}
+    ${m.isSetUp ? "" : `<p class="muted">Not set up yet. Choose a table size and both deadlines. The sign-up form opens once you save.</p>`}
     <form class="grid" method="post" action="${esc(m.base)}/settings" novalidate>
       ${field("tableSize", "People per table", "number", m.form.tableSize, m.errors.tableSize, 'min="2" step="1" required')}
       ${field("signupDeadline", "Sign-up deadline", "datetime-local", m.form.signupDeadline, m.errors.signupDeadline, "required")}
@@ -204,15 +223,52 @@ export function organiserPage(m: OrganiserModel): string {
 
   <section>
     <h2>Responses</h2>
-    <div id="responses" aria-live="polite">${responsesSection(m.count, m.responses, m.invitees)}</div>
+    <p class="filter" hidden><label for="find-name">Find a name</label>
+      <input type="search" id="find-name" autocomplete="off"> <span id="find-count" class="hint" aria-live="polite"></span></p>
+    <div id="responses">${responsesSection(m.count, m.responses, m.invitees)}</div>
+    <p class="sr-only" role="status" id="count-status"></p>
   </section>`;
-  // Keep the count and list live without touching the setup form.
-  const script = `setInterval(async () => {
+  // Keep the count and list live without touching the setup form. Only the count is announced, and only when it changes.
+  const script = `const responses = document.getElementById("responses");
+  const find = document.getElementById("find-name"), findCount = document.getElementById("find-count");
+  const countText = () => (document.getElementById("count") || {}).textContent || "";
+  const applyFilter = () => {
+    const q = find.value.trim().toLowerCase();
+    const rows = responses.querySelectorAll("tbody tr");
+    let shown = 0;
+    rows.forEach((tr) => {
+      const hit = !q || (tr.children[1].textContent + " " + tr.children[2].textContent).toLowerCase().includes(q);
+      tr.hidden = !hit; if (hit) shown++;
+    });
+    findCount.textContent = q ? shown + " of " + rows.length + " shown" : "";
+  };
+  find.parentElement.hidden = false;
+  find.addEventListener("input", applyFilter);
+  setInterval(async () => {
     try {
       const r = await fetch(${JSON.stringify(m.base + "/responses")}, { cache: "no-store" });
-      if (r.ok) document.getElementById("responses").innerHTML = await r.text();
+      if (!r.ok) return;
+      const html = await r.text();
+      if (html === responses.dataset.last) return;
+      responses.dataset.last = html;
+      const before = countText();
+      responses.innerHTML = html;
+      applyFilter();
+      if (countText() !== before) document.getElementById("count-status").textContent = countText();
     } catch {}
   }, 15000);
+  // Show the full sign-up address so it can be pasted into an email.
+  const link = document.getElementById("signup-link");
+  if (link) {
+    link.textContent = link.href;
+    const copy = document.getElementById("copy-link");
+    if (navigator.clipboard) {
+      copy.hidden = false;
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(link.href); document.getElementById("copy-status").textContent = "Copied."; } catch {}
+      });
+    }
+  }
   // Read the chosen CSV file into the form so it posts as text.
   document.getElementById("invite-file").addEventListener("change", async (e) => {
     const f = e.target.files[0];

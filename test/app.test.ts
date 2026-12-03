@@ -128,5 +128,15 @@ test("responses list marks picked names, and picked people who haven't signed up
     ],
   });
   const html = await (await fetch(`${page}/responses`)).text();
-  assert.match(html, /Robert Tan <span class="picked" title="Picked from the invite list">✓<\/span><br>No Show <span class="muted">\(not signed up\)<\/span>/);
+  assert.match(html, /Robert Tan <span class="picked" title="Picked from the invite list" aria-hidden="true">✓<\/span><span class="sr-only">\(picked from the invite list\)<\/span><br>No Show <span class="muted">\(not signed up\)<\/span>/);
+});
+
+test("organiser page: only the count is announced, the table can be scrolled by keyboard, the share link is up top", async () => {
+  const html = await (await fetch(page)).text();
+  assert.ok(!/id="responses"[^>]*aria-live/.test(html), "the whole table is not a live region");
+  assert.match(html, /role="status" id="count-status"/);
+  assert.match(html, /class="scroll" tabindex="0" role="region" aria-label="Sign-ups"/);
+  assert.match(html, /<label for="find-name">Find a name<\/label>/);
+  assert.match(html, /<nav class="next-steps" aria-label="Next steps">[\s\S]*href="\/signup"[\s\S]*Seating plan/);
+  assert.match(html, /<textarea name="csv" id="invite-csv" aria-labelledby="invite-csv-label"/);
 });
