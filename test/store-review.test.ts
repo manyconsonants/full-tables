@@ -58,3 +58,39 @@ test("outbox keeps messages and their delivery status", () => {
   assert.deepEqual(s.listOutbox({ status: "failed" }).map((m) => [m.email, m.error]), [["bo@x.com", "bounced"]]);
   assert.equal(s.listOutbox({ status: "sent" })[0].sentAt, t0.toISOString());
 });
+
+test("manual edits are saved with a log entry, and refused before sending or after the final plan", () => {
+  const s = openStore(":memory:");
+  s.savePlan(plan(["ann", "bo"]), t0);
+  const moved = { tables: [[{ email: "ann@x.com", name: "ann" }]], removed: [{ email: "bo@x.com", name: "bo" }] };
+  const change = { email: "bo@x.com", name: "bo", from: 1, to: null };
+  assert.throws(() => s.applySeatChange(moved, change), /hasn't been sent/);
+  assert.deepEqual(s.getWorking(), { tables: plan(["ann", "bo"]).tables, removed: [] }, "the sent plan until the first edit");
+
+  s.markPlanSent(t0);
+  s.applySeatChange(moved, change, t0);
+  assert.deepEqual(s.getWorking(), moved);
+  assert.deepEqual(s.listSeatLog(), [{ id: 1, at: t0.toISOString(), email: "bo@x.com", name: "bo", from: 1, to: null }]);
+  assert.equal(s.getPlan()!.plan.tables[0].length, 2, "the sent plan itself is kept as it was");
+
+  assert.equal(s.markFinalSent(t0), true);
+  assert.equal(s.markFinalSent(t0), false);
+  assert.equal(s.getPlan()!.finalAt, t0.toISOString());
+  assert.throws(() => s.applySeatChange(moved, change), /final plan has been sent/);
+});
+
+test("a request marked not possible needs a reason; it can be reopened", () => {
+  const s = openStore(":memory:");
+  const id = s.addChangeRequest("ann@x.com", "Table 4?", t0);
+  assert.throws(() => s.setRequestStatus(id, "not_possible", "  "), /Say why/);
+  s.setRequestStatus(id, "not_possible", " Table 4 is full ", t0);
+  assert.deepEqual(
+    (({ status, reason, resolvedAt }) => ({ status, reason, resolvedAt }))(s.listChangeRequests()[0]),
+    { status: "not_possible", reason: "Table 4 is full", resolvedAt: t0.toISOString() },
+  );
+  s.setRequestStatus(id, "open");
+  assert.deepEqual([s.listChangeRequests()[0].status, s.listChangeRequests()[0].reason], ["open", null]);
+  s.setRequestStatus(id, "done", "ignored");
+  assert.deepEqual([s.listChangeRequests()[0].status, s.listChangeRequests()[0].reason], ["done", null]);
+  assert.equal(s.setRequestStatus(999, "done"), false);
+});

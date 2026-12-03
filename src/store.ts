@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { type EventSettings, isValidEmail, normaliseEmail } from "./core.ts";
 import type { Invitee } from "./invitees.ts";
 import type { Plan } from "./planner.ts";
+import type { SeatChange, Working } from "./review.ts";
 
 /**
  * What one sit-with or avoid name refers to.
@@ -134,8 +135,22 @@ export function openStore(path: string) {
       sent_at TEXT
     );
   `);
+  db.exec(`
+    -- Every manual change to where someone sits after the plan is sent. Table null: not seated.
+    CREATE TABLE IF NOT EXISTS seat_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      at TEXT NOT NULL,
+      email TEXT NOT NULL,
+      name TEXT NOT NULL,
+      from_table INTEGER,
+      to_table INTEGER
+    );
+  `);
   const planCols = (db.prepare("PRAGMA table_info(plan)").all() as { name: string }[]).map((c) => c.name);
   if (!planCols.includes("sent_at")) db.exec("ALTER TABLE plan ADD COLUMN sent_at TEXT");
+  // The plan as edited by hand after sending (null until the first edit), and when the final plan went out.
+  if (!planCols.includes("working")) db.exec("ALTER TABLE plan ADD COLUMN working TEXT");
+  if (!planCols.includes("final_at")) db.exec("ALTER TABLE plan ADD COLUMN final_at TEXT");
   // Older databases lack newer columns.
   const cols = (db.prepare("PRAGMA table_info(responses)").all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes("matches")) db.exec("ALTER TABLE responses ADD COLUMN matches TEXT NOT NULL DEFAULT '[]'");
@@ -240,11 +255,57 @@ export function openStore(path: string) {
     ).run(now.toISOString(), JSON.stringify(plan));
   }
 
-  function getPlan(): { createdAt: string; plan: Plan; sentAt: string | null } | null {
-    const row = db.prepare("SELECT created_at, data, sent_at FROM plan WHERE id = 1").get() as
-      | { created_at: string; data: string; sent_at: string | null }
+  function getPlan(): { createdAt: string; plan: Plan; sentAt: string | null; finalAt: string | null } | null {
+    const row = db.prepare("SELECT created_at, data, sent_at, final_at FROM plan WHERE id = 1").get() as
+      | { created_at: string; data: string; sent_at: string | null; final_at: string | null }
       | undefined;
-    return row ? { createdAt: row.created_at, plan: JSON.parse(row.data), sentAt: row.sent_at } : null;
+    return row ? { createdAt: row.created_at, plan: JSON.parse(row.data), sentAt: row.sent_at, finalAt: row.final_at } : null;
+  }
+
+  /** The plan as it stands after manual edits; the sent plan until the first edit. */
+  function getWorking(): Working | null {
+    const row = db.prepare("SELECT data, working FROM plan WHERE id = 1").get() as { data: string; working: string | null } | undefined;
+    if (!row) return null;
+    return row.working ? JSON.parse(row.working) : { tables: (JSON.parse(row.data) as Plan).tables, removed: [] };
+  }
+
+  /** Saves a manual edit and logs it in one step, so no change goes unrecorded. Refused once the final plan is sent. */
+  function applySeatChange(working: Working, change: SeatChange, now: Date = new Date()): void {
+    const p = getPlan();
+    if (!p?.sentAt) throw new Error("The plan hasn't been sent yet");
+    if (p.finalAt) throw new Error("The final plan has been sent");
+    db.exec("BEGIN");
+    try {
+      db.prepare("UPDATE plan SET working = ? WHERE id = 1").run(JSON.stringify(working));
+      db.prepare("INSERT INTO seat_log (at, email, name, from_table, to_table) VALUES (?, ?, ?, ?, ?)").run(
+        now.toISOString(), change.email, change.name, change.from, change.to,
+      );
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  function listSeatLog(): (SeatChange & { id: number; at: string })[] {
+    const rows = db.prepare("SELECT * FROM seat_log ORDER BY id").all() as {
+      id: number; at: string; email: string; name: string; from_table: number | null; to_table: number | null;
+    }[];
+    return rows.map((r) => ({ id: r.id, at: r.at, email: r.email, name: r.name, from: r.from_table, to: r.to_table }));
+  }
+
+  /** Locks everything: no more edits or requests. Returns false if already sent or not ready. */
+  function markFinalSent(now: Date = new Date()): boolean {
+    return db.prepare("UPDATE plan SET final_at = ? WHERE id = 1 AND sent_at IS NOT NULL AND final_at IS NULL").run(now.toISOString()).changes === 1;
+  }
+
+  /** Marks a change request done, not possible (with the reason the person will be told), or open again. */
+  function setRequestStatus(id: number, status: ChangeRequest["status"], reason: string | null = null, now: Date = new Date()): boolean {
+    const r = status === "not_possible" ? (reason ?? "").trim() : "";
+    if (status === "not_possible" && r === "") throw new Error("Say why it's not possible; the person will be told");
+    return db.prepare("UPDATE change_requests SET status = ?, reason = ?, resolved_at = ? WHERE id = ?").run(
+      status, r || null, status === "open" ? null : now.toISOString(), id,
+    ).changes === 1;
   }
 
   /** Locks the plan as sent. Returns false if there is no plan or it was already sent. */
@@ -316,6 +377,11 @@ export function openStore(path: string) {
     savePlan,
     getPlan,
     markPlanSent,
+    getWorking,
+    applySeatChange,
+    listSeatLog,
+    markFinalSent,
+    setRequestStatus,
     tokenFor,
     emailForToken,
     addChangeRequest,
