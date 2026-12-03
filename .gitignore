@@ -2,3 +2,8 @@ node_modules/
 data/
 *.db
 *.db-journal
+
+# Secrets
+.env
+.env.*
+!.env.example

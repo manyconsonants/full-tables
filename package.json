@@ -8,9 +8,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "node src/server.ts",
+    "start": "node --env-file-if-exists=.env src/server.ts",
     "seed": "node scripts/seed.ts",
     "test": "node --test \"test/**/*.test.ts\"",
-    "check-ai": "node scripts/check-ai.ts"
+    "check-ai": "node --env-file-if-exists=.env scripts/check-ai.ts"
   }
 }

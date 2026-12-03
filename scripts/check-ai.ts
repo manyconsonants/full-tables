@@ -5,7 +5,7 @@ import { createChecker } from "../src/matcher.ts";
 
 const cfg = aiConfigFromEnv();
 if (!cfg) {
-  console.error("OPENCODE_API_KEY isn't set. Set it in this terminal first (see README).");
+  console.error("OPENCODE_API_KEY isn't set. Add it to .env or set it in this terminal (see README).");
   process.exit(1);
 }
 console.log(`Endpoint: ${cfg.baseUrl}   Model: ${cfg.model}`);

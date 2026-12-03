@@ -25,11 +25,13 @@ Data lives in `data/full-tables.db`. Delete that file to start over; you'll get 
 The checks use DeepSeek V4.1 Flash through your OpenCode Go subscription. Without a key, sign-ups still work, just without the checks.
 
 1. In OpenCode, open Settings > Privacy and allow **Global** under Regions (DeepSeek models need it).
-2. Set your key in the terminal you'll run the app from:
+2. Put your key in a `.env` file in this folder (copy [.env.example](.env.example)). `npm start` and `npm run check-ai` read it, and git ignores it:
 
-   ```powershell
-   $env:OPENCODE_API_KEY = "your-key"
    ```
+   OPENCODE_API_KEY=your-key
+   ```
+
+   A variable already set in your terminal wins over the file.
 
 3. Confirm the settings work. This sends made-up names only:
 
