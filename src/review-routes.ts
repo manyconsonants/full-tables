@@ -1,12 +1,16 @@
-// Routes for the review round: sending the plan, attendees' personal pages, and the organiser's
-// review page. Mounted by app.ts.
+// Routes for the review round: sending the plan, attendees' personal pages, the organiser's
+// review page with manual moves, and the final plan. Mounted by app.ts.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { notFound, readForm, redirect, send } from "./http.ts";
 import type { OutboxMessage, Store } from "./store.ts";
 import { createDelivery, type SendEmail } from "./mail.ts";
-import { firstPlanMessage, seatingByEmail } from "./messages.ts";
-import { changeWindowOpen, firstSendCheck, MAX_REQUEST_CHARS, MAX_REQUESTS_PER_PERSON } from "./review.ts";
-import { attendeePage, linkNotFoundPage, outboxPage, requestsSection, reviewPage, sendSection } from "./review-views.ts";
+import { deadlineWords, finalPlanMessage, firstPlanMessage, removedMessage, seatingByEmail } from "./messages.ts";
+import {
+  changeWindowOpen, checkTables, finalSendCheck, firstSendCheck, MAX_REQUEST_CHARS, MAX_REQUESTS_PER_PERSON,
+  movePerson, resolveAvoids, whereIs,
+} from "./review.ts";
+import { attendeePage, linkNotFoundPage, outboxPage, sendSection } from "./review-views.ts";
+import { requestsSection, reviewPage, type ReviewModel } from "./review-page.ts";
 
 export type ReviewOptions = {
   /** Base of attendees' personal links, e.g. https://tables.example.org. */
@@ -17,6 +21,8 @@ export type ReviewOptions = {
   mailPauseMs?: number;
   now: () => Date;
 };
+
+export const REVIEW_PATHS = ["/plan/send", "/review", "/review/requests", "/review/retry", "/review/move", "/review/request", "/review/final", "/outbox"];
 
 export function createReviewRoutes(store: Store, opts: ReviewOptions) {
   const { now } = opts;
@@ -66,34 +72,67 @@ export function createReviewRoutes(store: Store, opts: ReviewOptions) {
     return true;
   }
 
-  function requestRows() {
-    const seating = seatingByEmail(store.getPlan()?.plan.tables ?? []);
-    const names = new Map(store.listResponses().map((r) => [r.email, r.name]));
-    return store.listChangeRequests().map((r) => ({ ...r, name: names.get(r.email) ?? r.email, table: seating.get(r.email)?.table ?? null }));
+  /** Everything the review page and the final send work from, as it stands now. */
+  function state() {
+    const saved = store.getPlan()!;
+    const settings = store.getSettings()!;
+    const working = store.getWorking()!;
+    const responses = store.listResponses();
+    const people = responses.map((r) => ({ email: r.email, name: r.name }));
+    const check = checkTables(working, settings.tableSize, resolveAvoids(responses, store.listInvitees()), people);
+    const open = !saved.finalAt && changeWindowOpen(settings, saved.sentAt, now());
+    const requests = store.listChangeRequests();
+    const finalCheck = finalSendCheck(check, {
+      openRequests: requests.filter((r) => r.status === "open").length,
+      windowOpenUntil: open ? deadlineWords(settings.reviewDeadline) : null,
+    });
+    return { saved, settings, working, responses, check, open, requests, finalCheck };
+  }
+
+  function requestRows(st: ReturnType<typeof state>): ReviewModel["requests"] {
+    const first = seatingByEmail(st.saved.plan.tables);
+    const names = new Map(st.responses.map((r) => [r.email, r.name]));
+    return st.requests.map((r) => ({
+      ...r,
+      name: names.get(r.email) ?? r.email,
+      table: whereIs(st.working, r.email),
+      firstTable: first.get(r.email)?.table ?? null,
+    }));
+  }
+
+  function sendFinalPlan(): boolean {
+    const st = state();
+    if (st.saved.finalAt || st.finalCheck.blockers.length > 0) return false;
+    if (!store.markFinalSent(now())) return false;
+    const first = seatingByEmail(st.saved.plan.tables);
+    const names = new Map(st.responses.map((r) => [r.email, r.name]));
+    const requestsOf = (email: string) => st.requests.filter((r) => r.email === email);
+    const seated = [...seatingByEmail(st.working.tables)].map(([email, seating]) =>
+      finalPlanMessage({ email, name: names.get(email) ?? email, seating, firstTable: first.get(email)?.table ?? null, requests: requestsOf(email) }),
+    );
+    const removed = st.working.removed.map((s) => removedMessage({ email: s.email, name: names.get(s.email) ?? s.name }));
+    store.queueMessages([...seated, ...removed], now());
+    deliverInBackground();
+    return true;
   }
 
   /** /organiser/<key>/... routes for the review round. Returns false if the path isn't one of them. */
-  async function handleOrganiser(req: IncomingMessage, res: ServerResponse, base: string, sub: string): Promise<boolean> {
-    const saved = store.getPlan();
-    const settings = store.getSettings();
-
+  async function handleOrganiser(req: IncomingMessage, res: ServerResponse, base: string, sub: string, url: URL): Promise<boolean> {
+    if (!REVIEW_PATHS.includes(sub)) return false;
     if (sub === "/plan/send" && req.method === "POST") {
       sendFirstPlan();
       redirect(res, store.getPlan()?.sentAt ? `${base}/review` : `${base}/plan#send`);
       return true;
     }
     // Until the plan is sent there's nothing to review.
-    if (sub === "/review" || sub === "/review/requests" || sub === "/review/retry" || sub === "/outbox") {
-      if (!saved?.sentAt || !settings) {
-        redirect(res, `${base}/plan`);
-        return true;
-      }
-    } else {
-      return false;
+    if (!store.getPlan()?.sentAt || !store.getSettings()) {
+      redirect(res, `${base}/plan`);
+      return true;
     }
 
     if (sub === "/review/requests" && req.method === "GET") {
-      send(res, 200, requestsSection(requestRows()));
+      const st = state();
+      send(res, 200, requestsSection({ base, requests: requestRows(st), check: st.check, finalAt: st.saved.finalAt, reasonNeededFor: null }));
       return true;
     }
     if (sub === "/review/retry" && req.method === "POST") {
@@ -101,25 +140,67 @@ export function createReviewRoutes(store: Store, opts: ReviewOptions) {
       redirect(res, `${base}/review`);
       return true;
     }
+    if (sub === "/review/move" && req.method === "POST") {
+      const form = await readForm(req);
+      const back = /^[a-z0-9-]{1,40}$/.test(form.back ?? "") ? `#${form.back}` : "";
+      const st = state();
+      if (!st.saved.finalAt) {
+        const email = form.email ?? "";
+        const person = [...st.working.tables.flat(), ...st.working.removed].find((s) => s.email === email)
+          ?? st.responses.map((r) => ({ email: r.email, name: r.name })).find((s) => s.email === email);
+        const to = form.to === "remove" ? "remove" : Number(form.to);
+        if (person && (to === "remove" || (Number.isInteger(to) && to >= 1 && to <= st.working.tables.length))) {
+          const r = movePerson(st.working, person, to);
+          if (r) store.applySeatChange(r.working, r.change, now());
+        }
+      }
+      redirect(res, `${base}/review${back}`);
+      return true;
+    }
+    if (sub === "/review/request" && req.method === "POST") {
+      const form = await readForm(req);
+      const id = Number(form.id);
+      const status = form.status;
+      if (!store.getPlan()?.finalAt && Number.isInteger(id) && (status === "open" || status === "done" || status === "not_possible")) {
+        if (status === "not_possible" && !(form.reason ?? "").trim()) {
+          redirect(res, `${base}/review?reason=${id}#request-${id}`);
+          return true;
+        }
+        store.setRequestStatus(id, status, (form.reason ?? "").slice(0, 300), now());
+      }
+      redirect(res, `${base}/review#request-${Number.isInteger(id) ? id : ""}`);
+      return true;
+    }
+    if (sub === "/review/final" && req.method === "POST") {
+      sendFinalPlan();
+      redirect(res, `${base}/review`);
+      return true;
+    }
     if (sub === "/outbox" && req.method === "GET") {
-      const linkOf = (email: string) => `/me/${store.tokenFor(email)}`;
-      send(res, 200, outboxPage({ base, messages: store.listOutbox(), linkOf }));
+      send(res, 200, outboxPage({ base, messages: store.listOutbox(), linkOf: (email) => `/me/${store.tokenFor(email)}` }));
       return true;
     }
     if (sub === "/review" && req.method === "GET") {
+      const st = state();
       const outbox = store.listOutbox();
       const delivered: Record<OutboxMessage["status"], number> = { queued: 0, sent: 0, failed: 0, kept: 0 };
       for (const m of outbox) delivered[m.status]++;
+      const reason = Number(url.searchParams.get("reason"));
       send(res, 200, reviewPage({
         base,
-        sentAt: saved!.sentAt!,
-        reviewDeadline: settings!.reviewDeadline,
-        open: changeWindowOpen(settings, saved!.sentAt, now()),
-        plan: saved!.plan,
-        requests: requestRows(),
+        sentAt: st.saved.sentAt!,
+        finalAt: st.saved.finalAt,
+        reviewDeadline: st.settings.reviewDeadline,
+        open: st.open,
+        working: st.working,
+        check: st.check,
+        finalCheck: st.finalCheck,
+        requests: requestRows(st),
+        log: store.listSeatLog(),
         delivery: delivered,
         failed: outbox.filter((m) => m.status === "failed"),
         sending: delivery.busy,
+        reasonNeededFor: Number.isInteger(reason) && reason > 0 ? reason : null,
       }));
       return true;
     }
@@ -134,13 +215,17 @@ export function createReviewRoutes(store: Store, opts: ReviewOptions) {
     const settings = store.getSettings();
     if (!email || !saved?.sentAt || !settings) return send(res, 404, linkNotFoundPage());
     const person = store.listResponses().find((r) => r.email === email);
-    const seating = seatingByEmail(saved.plan.tables).get(email) ?? null;
-    const name = person?.name ?? saved.plan.tables.flat().find((s) => s.email === email)?.name ?? "there";
-    const open = changeWindowOpen(settings, saved.sentAt, now());
+    // Before the final plan they see what they were sent; after it, their final table.
+    const working = store.getWorking()!;
+    const tables = saved.finalAt ? working.tables : saved.plan.tables;
+    const seating = seatingByEmail(tables).get(email) ?? null;
+    const final = !saved.finalAt ? "no" : seating ? "seated" : "removed";
+    const name = person?.name ?? [...saved.plan.tables.flat(), ...working.removed].find((s) => s.email === email)?.name ?? "there";
+    const open = !saved.finalAt && changeWindowOpen(settings, saved.sentAt, now());
     const mine = () => store.listChangeRequests().filter((r) => r.email === email);
     const page = (extra: { error?: string; text?: string; sentNow?: boolean } = {}) =>
       attendeePage({
-        name, seating, open, reviewDeadline: settings.reviewDeadline, requests: mine(),
+        name, seating, final, open, reviewDeadline: settings.reviewDeadline, requests: mine(),
         atLimit: mine().length >= MAX_REQUESTS_PER_PERSON, sentNow: extra.sentNow ?? false, error: extra.error, text: extra.text,
       });
 

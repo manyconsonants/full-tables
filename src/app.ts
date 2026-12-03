@@ -129,7 +129,7 @@ export function createApp(store: Store, opts: AppOptions) {
     const me = url.pathname.match(/^\/me\/([A-Za-z0-9_-]{1,64})$/);
     if (me) return review.handleAttendee(req, res, me[1], url);
 
-    const m = url.pathname.match(/^\/organiser\/([^/]+)(\/settings|\/responses|\/plan|\/plan\/send|\/invitees|\/review|\/review\/requests|\/review\/retry|\/outbox)?$/);
+    const m = url.pathname.match(/^\/organiser\/([^/]+)(\/settings|\/responses|\/plan|\/plan\/send|\/invitees|\/review|\/review\/requests|\/review\/retry|\/review\/move|\/review\/request|\/review\/final|\/outbox)?$/);
     if (!m || !sameKey(m[1], store.organiserKey())) return notFound(res);
     const base = `/organiser/${m[1]}`;
     const sub = m[2] ?? "";
@@ -155,7 +155,7 @@ export function createApp(store: Store, opts: AppOptions) {
       return send(res, 200, responsesSection(v.count, v.responses, v.invitees));
     }
 
-    if (await review.handleOrganiser(req, res, base, sub)) return;
+    if (await review.handleOrganiser(req, res, base, sub, url)) return;
 
     if (sub === "/plan" && req.method === "GET") {
       if (store.getPlan()?.sentAt) return redirect(res, `${base}/review`);

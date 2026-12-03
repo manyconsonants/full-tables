@@ -1,7 +1,6 @@
 // Pages for the review round: sending the plan, the attendee's own page, and the organiser's
 // change-request list. Kept apart from views.ts; shares its layout and styles.
 import { esc, layout } from "./views.ts";
-import type { Plan } from "./planner.ts";
 import type { ChangeRequest, OutboxMessage } from "./store.ts";
 import type { SendCheck } from "./review.ts";
 import { deadlineWords, listNames, type Seating } from "./messages.ts";
@@ -32,7 +31,8 @@ export function sendSection(m: { base: string; check: SendCheck; people: number;
 
 export function attendeePage(m: {
   name: string;
-  seating: Seating | null; // null: signed up after the plan was sent
+  seating: Seating | null; // null: signed up after the plan was sent, or removed
+  final: "no" | "seated" | "removed"; // after the final plan is sent, what they were told
   open: boolean;
   reviewDeadline: string;
   requests: ChangeRequest[];
@@ -41,17 +41,21 @@ export function attendeePage(m: {
   text?: string;
   atLimit: boolean;
 }): string {
-  const table = m.seating
-    ? `<p class="count">Table ${m.seating.table}</p>
+  const table = m.final === "removed"
+    ? `<p>You're no longer on the seating plan, so you don't have a table. If that's a mistake, reply to the email you got.</p>`
+    : m.seating
+    ? `${m.final === "seated" ? `<h2>Your final table</h2>` : ""}<p class="count">Table ${m.seating.table}</p>
        ${m.seating.tablemates.length ? `<p>You're sitting with ${esc(listNames(m.seating.tablemates))}.</p>` : ""}`
     : `<p>You signed up after the plan was made, so you don't have a table yet. You'll get one in the final plan.</p>`;
 
   const yours = m.requests.length
-    ? `<h2>What you've asked</h2><ul class="plain" style="margin-bottom:16px">${m.requests.map((r) => `<li><span class="muted when">${esc(when(r.createdAt))}</span> ${esc(r.text)}</li>`).join("")}</ul>`
+    ? `<h2>What you've asked</h2><ul class="plain" style="margin-bottom:16px">${m.requests.map((r) => `<li><span class="muted when">${esc(when(r.createdAt))}</span> ${esc(r.text)}${m.final === "no" ? "" : r.status === "done" ? ` <span class="good">Done.</span>` : r.status === "not_possible" ? ` <span class="amber">Not possible${r.reason ? `: ${esc(r.reason)}` : ""}</span>` : ""}</li>`).join("")}</ul>`
     : "";
 
   let form: string;
-  if (!m.open) {
+  if (m.final !== "no") {
+    form = `<p class="muted">This is the final plan; there are no further changes.</p>`;
+  } else if (!m.open) {
     form = `<p class="muted">Change requests closed on ${esc(deadlineWords(m.reviewDeadline))}. You'll get your final table soon.</p>`;
   } else if (m.atLimit) {
     form = `<p class="muted">You've sent as many requests as we can take. The organiser will see them all.</p>`;
@@ -80,79 +84,6 @@ export function attendeePage(m: {
 
 export function linkNotFoundPage(): string {
   return layout("Link not found", `<h1>This link doesn't work</h1><p>Check you copied the whole link from your message.</p>`, { narrow: true });
-}
-
-// ---------- Organiser review page ----------
-
-export type ReviewModel = {
-  base: string;
-  sentAt: string;
-  reviewDeadline: string;
-  open: boolean;
-  plan: Plan;
-  requests: (ChangeRequest & { name: string; table: number | null })[];
-  delivery: Record<OutboxMessage["status"], number>;
-  failed: OutboxMessage[];
-  sending: boolean;
-};
-
-export function requestsSection(requests: ReviewModel["requests"]): string {
-  if (requests.length === 0) return `<p class="muted">No change requests yet. People who are happy don't need to reply.</p>`;
-  return `<div class="scroll"><table>
-    <thead><tr><th>When</th><th>Who</th><th>Table</th><th>Request</th></tr></thead>
-    <tbody>${requests
-      .map((r) => `<tr id="request-${r.id}">
-        <td class="when">${esc(when(r.createdAt))}</td>
-        <td>${esc(r.name)}</td>
-        <td>${r.table ?? `<span class="amber">none</span>`}</td>
-        <td>${esc(r.text)}</td>
-      </tr>`)
-      .join("")}</tbody></table></div>`;
-}
-
-function deliverySection(m: ReviewModel): string {
-  const d = m.delivery;
-  const total = d.queued + d.sent + d.failed + d.kept;
-  const parts = [
-    d.sent ? `${d.sent} sent` : "",
-    d.queued ? `${d.queued} still sending` : "",
-    d.failed ? `<span class="bad">${d.failed} failed</span>` : "",
-    d.kept ? `${d.kept} kept in the outbox (no email key)` : "",
-  ].filter(Boolean);
-  return `<section id="delivery">
-    <h2>Messages</h2>
-    <p>${plural(total, "message")}: ${parts.join(", ")}. <a href="${esc(m.base)}/outbox">See the outbox</a></p>
-    ${m.failed.length ? `<ul class="plain">${m.failed.map((f) => `<li>${esc(f.email)}: <span class="bad">${esc(f.error ?? "failed")}</span></li>`).join("")}</ul>
-      <form method="post" action="${esc(m.base)}/review/retry" class="buttons"><button type="submit"${m.sending ? " disabled" : ""}>Retry failed</button></form>` : ""}
-    ${d.kept ? `<p class="hint">Nothing was emailed. Each person's message, with their personal link, is in the outbox.</p>` : ""}
-  </section>`;
-}
-
-export function reviewPage(m: ReviewModel): string {
-  const tables = m.plan.tables
-    .map((seats, i) => `<section class="table-card" id="table-${i + 1}">
-        <h2>Table ${i + 1} <span class="muted">· ${plural(seats.length, "person", "people")}</span></h2>
-        <ol class="seats">${seats.map((s) => `<li>${esc(s.name)}</li>`).join("")}</ol>
-      </section>`)
-    .join("");
-  const body = `
-  <p><a href="${esc(m.base)}">← Organiser page</a></p>
-  <h1>Review</h1>
-  <p class="muted">Plan sent ${esc(when(m.sentAt))}. ${m.open ? `Attendees can ask for a change until ${esc(deadlineWords(m.reviewDeadline))}.` : `Change requests closed on ${esc(deadlineWords(m.reviewDeadline))}.`}</p>
-  ${deliverySection(m)}
-  <section>
-    <h2>Change requests</h2>
-    <div id="requests" aria-live="polite">${requestsSection(m.requests)}</div>
-  </section>
-  <h2 style="margin-top:24px">Tables as sent</h2>
-  <div class="tables">${tables}</div>`;
-  const script = `setInterval(async () => {
-    try {
-      const r = await fetch(${JSON.stringify(m.base + "/review/requests")}, { cache: "no-store" });
-      if (r.ok) document.getElementById("requests").innerHTML = await r.text();
-    } catch {}
-  }, 15000);`;
-  return layout("Full tables: review", body, { script });
 }
 
 export function outboxPage(m: { base: string; messages: OutboxMessage[]; linkOf: (email: string) => string | null }): string {
