@@ -29,6 +29,8 @@ export function createReviewRoutes(store: Store, opts: ReviewOptions) {
   const delivery = createDelivery(store, opts.sendEmail, { pauseMs: opts.mailPauseMs, now });
   const linkFor = (email: string) => `${opts.publicUrl.replace(/\/+$/, "")}/me/${store.tokenFor(email)}`;
   const deliverInBackground = () => { delivery.deliver().catch((err) => console.error("Email delivery stopped:", err)); };
+  // If the app stopped mid-send, pick up where it left off (without a key they become "kept" as usual).
+  if (store.listOutbox({ status: "queued" }).length > 0) deliverInBackground();
 
   /** Sign-ups added or changed since the plan was made. */
   function changedSince(): number {

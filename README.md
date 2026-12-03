@@ -74,7 +74,7 @@ Messages to attendees go through [Resend](https://resend.com). Without a key, no
 
 3. Run `npm start`. The terminal says whether email is on.
 
-Personal links only work for attendees once the app is reachable at `PUBLIC_URL`; on your laptop alone, only you can open them. Emails are sent a couple a second, so 200 take two to three minutes; the review page shows how many have gone and lets you retry any that failed.
+Personal links only work for attendees once the app is reachable at `PUBLIC_URL`; on your laptop alone, only you can open them. Emails are sent a couple a second, so 200 take two to three minutes; the review page shows how many have gone, and **Send remaining** sends any that failed or weren't sent yet. If the app stops mid-send, it carries on with the unsent ones when it starts again.
 
 ## Try it
 

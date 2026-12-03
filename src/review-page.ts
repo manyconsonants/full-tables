@@ -95,15 +95,17 @@ function deliverySection(m: ReviewModel): string {
   const total = d.queued + d.sent + d.failed + d.kept;
   const parts = [
     d.sent ? `${d.sent} sent` : "",
-    d.queued ? `${d.queued} still sending` : "",
+    d.queued ? `${d.queued} ${m.sending ? "still sending" : "not sent yet"}` : "",
     d.failed ? `<span class="bad">${d.failed} failed</span>` : "",
     d.kept ? `${d.kept} kept in the outbox (no email key)` : "",
   ].filter(Boolean);
   return `<section id="delivery">
     <h2>Messages</h2>
     <p>${plural(total, "message")}: ${parts.join(", ")}. <a href="${esc(m.base)}/outbox">See the outbox</a></p>
-    ${m.failed.length ? `<ul class="plain">${m.failed.map((f) => `<li>${esc(f.email)}: <span class="bad">${esc(f.error ?? "failed")}</span></li>`).join("")}</ul>
-      <form method="post" action="${esc(m.base)}/review/retry" class="buttons"><button type="submit"${m.sending ? " disabled" : ""}>Retry failed</button></form>` : ""}
+    ${m.failed.length ? `<ul class="plain">${m.failed.map((f) => `<li>${esc(f.email)}: <span class="bad">${esc(f.error ?? "failed")}</span></li>`).join("")}</ul>` : ""}
+    ${(d.failed || d.queued) && !m.sending
+      ? `<form method="post" action="${esc(m.base)}/review/retry" class="buttons"><button type="submit">Send remaining</button></form>`
+      : m.sending ? `<p class="hint">Sending now. Reload to see progress.</p>` : ""}
     ${d.kept ? `<p class="hint">Nothing was emailed. Each person's message, with their personal link, is in the outbox.</p>` : ""}
   </section>`;
 }
