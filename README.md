@@ -7,6 +7,7 @@ Seats everyone at a large event into full tables with the people they asked for.
 - Story 2: attendees sign up with their name and email, plus who they want to sit with and who to avoid. As they type any name, the AI suggests matching people from the invite list; they pick one or keep what they typed.
 - Story 3: the organiser clicks **Make plan** and everyone is seated at full tables, with groups kept together where they fit and anything unmet flagged with the reason.
 - Story 4: the organiser clicks **Send plan**. Everyone gets an email with their table, their tablemates and a personal link to ask for a change until the review deadline. Requests show up on the organiser's **Review** page.
+- Story 5: on the **Review** page the organiser works through the change requests, moves people between tables by hand (no automatic re-pack) with table counts and the avoid check updating after every move, and clicks **Send final plan**. Everyone gets their final table; anyone whose table changed, whose request couldn't be met, or who was removed is told why.
 
 ## Run it
 
@@ -93,6 +94,13 @@ Then open the sign-up form and try typing, for example:
 To see seating, click **Seating plan** on the organiser page, then **Make plan**. With the sample data you should see 18 tables of 10 and one of 7, and about 84% of people who asked for someone seated with at least one of them. That is below the 90% aim because some sample people typed only a first name, which can't be matched to one person, and some picked colleagues who never signed up.
 
 To send it, set the review deadline at least 2 days ahead, then click **Send plan to 187 people** under the plan. Sending is blocked while there are avoid conflicts or once the review deadline has passed, and it locks the plan: **Seating plan** now opens the **Review** page instead. With no email key, click **See the outbox**, open a message, and follow **their page** to see what that attendee sees. Send a change request there, and it appears under **Change requests** on the review page (the list refreshes by itself). After the review deadline the link still shows the table but takes no more requests.
+
+Then, on the **Review** page:
+- **Change requests** lists every request with the person's table now. Move them with the table picker in their row, then **Mark done**, or type a reason and click **Not possible**: they keep their table and the final message tells them why. **Reopen** undoes either.
+- Each table card shows its count against what it should hold (for example **11 of 10** in amber) and has a picker to move anyone to another table or **Remove from plan**. The **Check** box at the top shows avoid conflicts, people without a table and uneven tables, updated after every move. To see an avoid conflict with the sample data, move Nurul Tan to Marcus Ng's table: Marcus asked to avoid her.
+- Anyone who signs up after the plan was sent shows under **Without a table** until you seat or remove them. People you remove are listed under **Removed from the plan**, where you can put them back.
+- **Changes made by hand** logs every move, so nobody drops off silently.
+- **Send final plan** is blocked while avoid conflicts are above 0 or anyone has no table. Uneven tables and open requests only warn. Sending emails (or, with no key, keeps in the outbox) everyone's final table and tablemates. The message says if their table changed, answers each request, and tells anyone removed. After that nothing can be changed, and attendees' links show their final table.
 
 To watch the organiser count update live, leave that page open and run:
 
