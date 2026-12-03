@@ -107,7 +107,7 @@ test("the plan is saved, read back, and replaced by a new one", async () => {
   const people = [{ email: "a@x.com", name: "A", wantWith: [], avoid: [], matches: [] }];
   const first = makePlan(people, 10);
   s.savePlan(first, t0);
-  assert.deepEqual(s.getPlan(), { createdAt: t0.toISOString(), plan: first });
+  assert.deepEqual(s.getPlan(), { createdAt: t0.toISOString(), plan: first, sentAt: null, finalAt: null });
   const second = makePlan([...people, { email: "b@x.com", name: "B", wantWith: [], avoid: [], matches: [] }], 10);
   s.savePlan(second, t1);
   assert.equal(s.getPlan()?.createdAt, t1.toISOString());

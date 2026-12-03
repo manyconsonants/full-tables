@@ -176,3 +176,26 @@ test("two sign-ups picking the same invitee as themselves are flagged", () => {
   const f = makePlan(people, 10, { invitees }).flags.find((x) => x.kind === "duplicate")!;
   assert.match(f.text, /Ann Lee <ann1@x> \(table 1\) and Ann Lee <ann2@x> \(table 1\) both signed up as Ann Lee/);
 });
+
+test("annealing seats people a swap-by-swap search gets stuck on", () => {
+  // Four chains (7, 6, 4 and 5 people) into tables of 10, 10 and 2. Swapping one person at a
+  // time stops at 16 of 18 askers satisfied; moving several people at once reaches 17.
+  const wants = [[], [0], [1], [2], [0], [4], [5], [], [7], [8], [9], [8], [11], [], [13], [14], [15], [], [17], [18], [19], [20]];
+  const plan = makePlan(wants.map((w, i) => person(i, w)), 10);
+  assert.deepEqual(plan.tables.map((t) => t.length), [10, 10, 2]);
+  assert.equal(plan.stats.askers, 18);
+  assert.equal(plan.stats.satisfied, 17);
+});
+
+test("many avoids, including inside groups: never seated together, tables stay full", () => {
+  // 120 people in chains of 6, each avoiding someone two places back in their own chain
+  // and someone in the next chain.
+  const people = Array.from({ length: 120 }, (_, i) => {
+    const k = i % 6;
+    return person(i, k > 0 ? [i - 1] : [], [...(k >= 2 ? [i - 2] : []), (i + 6) % 120]);
+  });
+  const plan = makePlan(people, 10);
+  assert.deepEqual(plan.tables.map((t) => t.length), Array(12).fill(10));
+  assert.equal(plan.stats.avoidConflicts, 0);
+  assert.deepEqual(makePlan(people, 10), plan);
+});

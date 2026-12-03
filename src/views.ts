@@ -133,7 +133,7 @@ const CSS = `
   }
 `;
 
-function layout(title: string, body: string, opts: { narrow?: boolean; script?: string } = {}): string {
+export function layout(title: string, body: string, opts: { narrow?: boolean; script?: string } = {}): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -340,6 +340,7 @@ type PlanModel = {
   saved: { createdAt: string; plan: Plan } | null;
   changedSince: number; // sign-ups added or changed after the plan was made
   aim: number; // e.g. 0.9
+  sendSection?: string; // HTML for sending the plan to attendees (review-views.ts)
 };
 
 export function planPage(m: PlanModel): string {
@@ -484,6 +485,7 @@ export function planPage(m: PlanModel): string {
   <p class="muted">${m.signedUp} signed up. Everyone gets a seat; groups stay together where they fit, and anything that couldn't be met is flagged with the reason.</p>
   ${warnings}
   <section>${controls}</section>
+  ${m.sendSection ?? ""}
   ${planHtml}`;
   return layout("Full tables: seating plan", body);
 }
