@@ -201,27 +201,35 @@ export function makePlan(people: PlanPerson[], tableSize: number, opts: { invite
     return { conflicts, satisfied, met };
   };
 
-  const MAX_PASSES = 30;
-  for (let pass = 0, improved = true; improved && pass < MAX_PASSES; pass++) {
-    improved = false;
-    for (let a = 0; a < n; a++) {
-      for (let b = a + 1; b < n; b++) {
-        if (tableOf[a] === tableOf[b]) continue;
-        const affected = new Set<number>([a, b, ...rev[a], ...rev[b]]);
-        const before = scoreOf(affected);
-        [tableOf[a], tableOf[b]] = [tableOf[b], tableOf[a]];
-        const after = scoreOf(affected);
-        const dc = after.conflicts - before.conflicts;
-        const ds = after.satisfied - before.satisfied;
-        const dm = after.met - before.met;
-        if (dc < 0 || (dc === 0 && (ds > 0 || (ds === 0 && dm > 0)))) {
-          improved = true;
-        } else {
+  const swapSearch = () => {
+    const MAX_PASSES = 30;
+    for (let pass = 0, improved = true; improved && pass < MAX_PASSES; pass++) {
+      improved = false;
+      for (let a = 0; a < n; a++) {
+        for (let b = a + 1; b < n; b++) {
+          if (tableOf[a] === tableOf[b]) continue;
+          const affected = new Set<number>([a, b, ...rev[a], ...rev[b]]);
+          const before = scoreOf(affected);
           [tableOf[a], tableOf[b]] = [tableOf[b], tableOf[a]];
+          const after = scoreOf(affected);
+          const dc = after.conflicts - before.conflicts;
+          const ds = after.satisfied - before.satisfied;
+          const dm = after.met - before.met;
+          if (dc < 0 || (dc === 0 && (ds > 0 || (ds === 0 && dm > 0)))) {
+            improved = true;
+          } else {
+            [tableOf[a], tableOf[b]] = [tableOf[b], tableOf[a]];
+          }
         }
       }
     }
-  }
+  };
+
+  // Swaps alone get stuck: often several people must move at once before anyone gains.
+  // Annealing escapes that, then a last swap pass tidies up. See experiments/REPORT.md.
+  swapSearch();
+  anneal(tableOf, caps.length, req, avo, rev, adj);
+  swapSearch();
 
   // --- Result, flags and stats. ---
   const seatTables: number[][] = caps.map(() => []);
@@ -311,6 +319,104 @@ export function makePlan(people: PlanPerson[], tableSize: number, opts: { invite
     flags,
     stats: { people: n, tables: caps.length, askers, satisfied, avoidConflicts: countAvoidPairs(avo, tableOf) },
   };
+}
+
+// The planner's priorities as one score for annealing: an avoid conflict outweighs everything,
+// and a person seated with someone they asked for outweighs any number of requests met.
+const W_CONFLICT = 1e7, W_SATISFIED = 1e4, W_MET = 1;
+const ANNEAL_STEPS_PER_PERSON = 2000;
+const ANNEAL_T0 = 2000, ANNEAL_T1 = 0.05;
+const ANNEAL_SEED = 12345;
+
+/** Small seeded random generator (mulberry32): annealing is random but the plan is reproducible. */
+function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Simulated annealing over swaps between tables: one person for one, or a person and a linked
+ * tablemate for two people at the other table. Table sizes never change. Early on it accepts some
+ * worse plans to escape dead ends, later almost none. A fixed seed and a fixed number of steps
+ * (no time limit) keep the result the same for the same sign-ups. Leaves the best plan seen in tableOf.
+ */
+function anneal(tableOf: number[], tableCount: number, req: number[][], avo: number[][], rev: Set<number>[], adj: Set<number>[]): void {
+  const n = tableOf.length;
+  if (n < 2 || tableCount < 2) return;
+  const rand = seededRandom(ANNEAL_SEED);
+  const links = adj.map((s) => [...s].sort((a, b) => a - b));
+  const revs = rev.map((s) => [...s]);
+  const members: number[][] = Array.from({ length: tableCount }, () => []);
+  const pos = new Array<number>(n);
+  tableOf.forEach((t, v) => { pos[v] = members[t].length; members[t].push(v); });
+
+  const score = (v: number) => {
+    let m = 0, c = 0;
+    for (const j of req[v]) if (tableOf[j] === tableOf[v]) m++;
+    for (const j of avo[v]) if (tableOf[j] === tableOf[v]) c++;
+    return (m > 0 ? W_SATISFIED : 0) + m * W_MET - c * W_CONFLICT;
+  };
+  let current = 0;
+  for (let v = 0; v < n; v++) current += score(v);
+  let best = current;
+  let bestTableOf = tableOf.slice();
+
+  const stamp = new Int32Array(n);
+  let tick = 0;
+  const affected: number[] = [];
+  const movers: number[] = []; // pairs: [from table A, from table B, ...]
+  const steps = ANNEAL_STEPS_PER_PERSON * n;
+  for (let step = 0; step < steps; step++) {
+    const temperature = ANNEAL_T0 * Math.pow(ANNEAL_T1 / ANNEAL_T0, step / steps);
+    const v = Math.floor(rand() * n);
+    const A = tableOf[v];
+    // Half the time, try the table of someone v is linked to.
+    const B = links[v].length > 0 && rand() < 0.5
+      ? tableOf[links[v][Math.floor(rand() * links[v].length)]]
+      : Math.floor(rand() * tableCount);
+    if (B === A || members[B].length === 0) continue;
+    movers.length = 0;
+    movers.push(v, members[B][Math.floor(rand() * members[B].length)]);
+    if (rand() < 0.3 && members[B].length >= 2) {
+      const mates = links[v].filter((w) => tableOf[w] === A);
+      if (mates.length > 0) {
+        let x = members[B][Math.floor(rand() * members[B].length)];
+        if (x === movers[1]) x = members[B][(pos[x] + 1) % members[B].length];
+        movers.push(mates[Math.floor(rand() * mates.length)], x);
+      }
+    }
+    tick++;
+    affected.length = 0;
+    for (const m of movers) {
+      if (stamp[m] !== tick) { stamp[m] = tick; affected.push(m); }
+      for (const w of revs[m]) if (stamp[w] !== tick) { stamp[w] = tick; affected.push(w); }
+    }
+    let before = 0;
+    for (const w of affected) before += score(w);
+    for (let k = 0; k < movers.length; k += 2) { tableOf[movers[k]] = B; tableOf[movers[k + 1]] = A; }
+    let after = 0;
+    for (const w of affected) after += score(w);
+    const delta = after - before;
+    if (delta >= 0 || rand() < Math.exp(delta / temperature)) {
+      for (let k = 0; k < movers.length; k += 2) {
+        const p = movers[k], q = movers[k + 1];
+        const pp = pos[p], pq = pos[q];
+        members[A][pp] = q; pos[q] = pp;
+        members[B][pq] = p; pos[p] = pq;
+      }
+      current += delta;
+      if (current > best) { best = current; bestTableOf = tableOf.slice(); }
+    } else {
+      for (let k = 0; k < movers.length; k += 2) { tableOf[movers[k]] = A; tableOf[movers[k + 1]] = B; }
+    }
+  }
+  bestTableOf.forEach((t, v) => (tableOf[v] = t));
 }
 
 /** Distinct pairs seated together where at least one asked to avoid the other. */

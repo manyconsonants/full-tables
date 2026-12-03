@@ -287,7 +287,7 @@ export function klRefine(g: Graph, tableOf: TableOf, maxPasses = 30): TableOf {
 const polishAnneal = (g: Graph, t: TableOf) => swapSearch(g, anneal(g, swapSearch(g, t)));
 
 export const candidates: Record<string, (g: Graph) => TableOf> = {
-  "A. current (groups + swap)": (g) => swapSearch(g, pack(g, components(g))),
+  "A. before annealing (groups + swap)": (g) => swapSearch(g, pack(g, components(g))),
   "B. groups + swap + annealing": (g) => polishAnneal(g, pack(g, components(g))),
   "C. communities + swap": (g) => swapSearch(g, pack(g, communityItems(g))),
   "C+. communities + swap + annealing": (g) => polishAnneal(g, pack(g, communityItems(g))),

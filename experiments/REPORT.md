@@ -85,6 +85,10 @@ Dense cliques are where the trade is sharpest. Getting the last 6 people (1.5%) 
 - **No planner gives the same tables when sign-ups arrive in a different order.** This includes the current one. The brief only needs the same sign-ups to give the same plan, and the store returns them in a fixed order, so it holds today. If you want a plan that ignores sign-up order, sort people by email at the start of `makePlan`. That's one line and doesn't change quality.
 - **On the seed data, every candidate reaches the ceiling: 118 of 141.** The remaining 23 typed a first name only, kept a name that couldn't be matched, or picked someone who never signed up. No planner can seat them with someone, so the seed data's 83.7% is about matching names, not seating.
 
+## Decision
+
+Option 1 was chosen, and `makePlan` now runs candidate B. The harness checks that `makePlan` gives exactly candidate B's plan on every dataset. In [results.md](results.md), the row labelled "A. current" is the planner as it was before this change.
+
 ## Recommendation
 
 **Option 1 (recommended): add the annealing step to `makePlan` (candidate B).** Keep today's group packing and swap search, then add annealing and a final swap pass. Expected:

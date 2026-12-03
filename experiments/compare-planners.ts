@@ -24,13 +24,13 @@ const shuffle = <T>(xs: T[], seed: number) => {
 
 const timed = <T>(f: () => T): [T, number] => { const t = performance.now(); const x = f(); return [x, performance.now() - t]; };
 
-// Sanity: the reimplemented baseline must give exactly makePlan's plan.
+// Sanity: makePlan (since it gained annealing) must give exactly candidate B's plan.
 function checkBaseline(people: PlanPerson[], invitees: { key: string; name: string; email: string | null }[]) {
   const g = toGraph(people, TABLE, invitees);
   const real = tableOfFromSeats(g, makePlan(people, TABLE, { invitees }).tables);
-  const mine = candidates["A. current (groups + swap)"](g);
+  const mine = candidates["B. groups + swap + annealing"](g);
   // makePlan numbers tables the same way, so the arrays must match exactly.
-  if (real.some((t, v) => t !== mine[v])) throw new Error("reimplemented baseline differs from makePlan");
+  if (real.some((t, v) => t !== mine[v])) throw new Error("candidate B differs from makePlan");
   const stats = makePlan(people, TABLE, { invitees }).stats;
   if (stats.satisfied !== evaluate(g, real).satisfied) throw new Error("satisfied count differs from makePlan");
 }

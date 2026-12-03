@@ -42,6 +42,7 @@ One automatic plan, one chance for attendees to ask for a change, and the organi
 - The sign-up form opens once the organiser saves the setup and closes at the sign-up deadline. Up to 20 people to avoid, as a limit against misuse only.
 - Name recommendations and matching use AI: OpenCode Go with the DeepSeek V4.1 Flash model, using the organiser's own OpenCode Go key from a git-ignored .env file. Recommendations come from the invite list and appear on the form while the person types. If the AI is unavailable, sign-up still works.
 - The organiser uploads the invite list as a CSV. Uploading again replaces it.
+- Make plan packs groups into tables, then improves the seating with swaps and simulated annealing. Annealing is seeded and runs a fixed number of steps, so the same sign-ups always give the same plan. It puts "seated with someone they asked for" ahead of keeping groups whole, so it can split a few more groups, and these are flagged. It takes about 0.2 s for 200 people. The comparison behind this choice is in experiments/REPORT.md.
 
 **Why the change step stays:** It's a single link on the message attendees already get, not a second planning pass. It only adds a change list and manual swaps. It keeps attendees' say in where they sit, which is the riskiest bet. If even this proves too much to build, the fallback is the same message with "reply to this email to ask for a change".
 
