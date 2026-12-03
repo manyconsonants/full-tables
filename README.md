@@ -6,6 +6,7 @@ Seats everyone at a large event into full tables with the people they asked for.
 - Story 1: the organiser sets up the event, uploads the department's invite list, and watches sign-ups come in.
 - Story 2: attendees sign up with their name and email, plus who they want to sit with and who to avoid. As they type any name, the AI suggests matching people from the invite list; they pick one or keep what they typed.
 - Story 3: the organiser clicks **Make plan** and everyone is seated at full tables, with groups kept together where they fit and anything unmet flagged with the reason.
+- Story 4: the organiser clicks **Send plan**. Everyone gets an email with their table, their tablemates and a personal link to ask for a change until the review deadline. Requests show up on the organiser's **Review** page.
 
 ## Run it
 
@@ -52,6 +53,28 @@ Suggestions use DeepSeek V4.1 Flash through your OpenCode Go subscription. Witho
 
 Obvious matches (an exact name, or only one or two names starting with what was typed) come back instantly without the AI. Each visitor gets up to 60 AI lookups a minute; past that, suggestions fall back to spelling. The AI sees only names, never emails.
 
+## Turn on email
+
+Messages to attendees go through [Resend](https://resend.com). Without a key, nothing is emailed: each message, with the person's personal link, is kept in the **outbox** on the organiser's pages, so you can still try everything.
+
+1. Make a Resend account, verify a sending domain, and create an API key.
+2. Add to `.env`:
+
+   ```
+   RESEND_API_KEY=your-key
+   EMAIL_FROM=Full tables <events@your-domain>
+   # Optional: where replies go.
+   EMAIL_REPLY_TO=you@your-domain
+   # Optional: send every message here instead, to try it on sample data.
+   EMAIL_REDIRECT_TO=you@your-domain
+   # The address attendees' links start with. Default http://localhost:3000.
+   PUBLIC_URL=https://tables.your-domain
+   ```
+
+3. Run `npm start`. The terminal says whether email is on.
+
+Personal links only work for attendees once the app is reachable at `PUBLIC_URL`; on your laptop alone, only you can open them. Emails are sent a couple a second, so 200 take two to three minutes; the review page shows how many have gone and lets you retry any that failed.
+
 ## Try it
 
 Fill the list with sample sign-ups:
@@ -68,6 +91,8 @@ Then open the sign-up form and try typing, for example:
 - Sit with someone made up: "Not on the invite list", and what you typed is kept.
 
 To see seating, click **Seating plan** on the organiser page, then **Make plan**. With the sample data you should see 18 tables of 10 and one of 7, and about 84% of people who asked for someone seated with at least one of them. That is below the 90% aim because some sample people typed only a first name, which can't be matched to one person, and some picked colleagues who never signed up.
+
+To send it, set the review deadline at least 2 days ahead, then click **Send plan to 187 people** under the plan. Sending is blocked while there are avoid conflicts or once the review deadline has passed, and it locks the plan: **Seating plan** now opens the **Review** page instead. With no email key, click **See the outbox**, open a message, and follow **their page** to see what that attendee sees. Send a change request there, and it appears under **Change requests** on the review page (the list refreshes by itself). After the review deadline the link still shows the table but takes no more requests.
 
 To watch the organiser count update live, leave that page open and run:
 

@@ -47,7 +47,7 @@ export function attendeePage(m: {
     : `<p>You signed up after the plan was made, so you don't have a table yet. You'll get one in the final plan.</p>`;
 
   const yours = m.requests.length
-    ? `<h2>What you've asked</h2><ul class="plain">${m.requests.map((r) => `<li><span class="muted when">${esc(when(r.createdAt))}</span> ${esc(r.text)}</li>`).join("")}</ul>`
+    ? `<h2>What you've asked</h2><ul class="plain" style="margin-bottom:16px">${m.requests.map((r) => `<li><span class="muted when">${esc(when(r.createdAt))}</span> ${esc(r.text)}</li>`).join("")}</ul>`
     : "";
 
   let form: string;
