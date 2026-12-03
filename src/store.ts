@@ -3,6 +3,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { type EventSettings, isValidEmail, normaliseEmail } from "./core.ts";
+import type { Plan } from "./planner.ts";
 
 /** What one typed name was matched to at sign-up. matchedEmail is set only for a single clear match. */
 export type NameMatch = {
@@ -60,6 +61,12 @@ export function openStore(path: string) {
       updated_at TEXT NOT NULL
     );
   `);
+  // The one seating plan. Making it again replaces it.
+  db.exec(`CREATE TABLE IF NOT EXISTS plan (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      created_at TEXT NOT NULL,
+      data TEXT NOT NULL
+    );`);
   // Databases made before story 2 lack the matches column.
   const cols = db.prepare("PRAGMA table_info(responses)").all() as { name: string }[];
   if (!cols.some((c) => c.name === "matches")) db.exec("ALTER TABLE responses ADD COLUMN matches TEXT NOT NULL DEFAULT '[]'");
@@ -134,7 +141,29 @@ export function openStore(path: string) {
     return (db.prepare("SELECT COUNT(*) AS n FROM responses").get() as { n: number }).n;
   }
 
-  return { organiserKey, getSettings, saveSettings, upsertResponse, listResponses, countResponses, close: () => db.close() };
+  function savePlan(plan: Plan, now: Date = new Date()): void {
+    db.prepare(
+      `INSERT INTO plan (id, created_at, data) VALUES (1, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET created_at = excluded.created_at, data = excluded.data`,
+    ).run(now.toISOString(), JSON.stringify(plan));
+  }
+
+  function getPlan(): { createdAt: string; plan: Plan } | null {
+    const row = db.prepare("SELECT created_at, data FROM plan WHERE id = 1").get() as { created_at: string; data: string } | undefined;
+    return row ? { createdAt: row.created_at, plan: JSON.parse(row.data) } : null;
+  }
+
+  return {
+    organiserKey,
+    getSettings,
+    saveSettings,
+    upsertResponse,
+    listResponses,
+    countResponses,
+    savePlan,
+    getPlan,
+    close: () => db.close(),
+  };
 }
 
 export type Store = ReturnType<typeof openStore>;
