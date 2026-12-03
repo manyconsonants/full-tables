@@ -39,6 +39,7 @@ One automatic plan, one chance for attendees to ask for a change, and the organi
 - One event at a time, one organiser. Organiser pages are reached by a private link with a random key; no accounts or passwords.
 - Each attendee may name up to 9 people to sit with (one full table's worth).
 - Attendees type tablemates and people to avoid as plain names. Only the person signing up gives an email.
+- The sign-up form opens once the organiser saves the setup and closes at the sign-up deadline. Up to 20 people to avoid, as a limit against misuse only.
 - Name matching and duplicate checks use AI: OpenCode Go with the DeepSeek V4.1 Flash model, using the organiser's own OpenCode Go key. Flags go to the person signing up, at sign-up time. If the AI is unavailable, the sign-up still goes through without the check.
 
 **Why the change step stays:** It's a single link on the message attendees already get, not a second planning pass. It only adds a change list and manual swaps. It keeps attendees' say in where they sit, which is the riskiest bet. If even this proves too much to build, the fallback is the same message with "reply to this email to ask for a change".
