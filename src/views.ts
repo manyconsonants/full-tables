@@ -97,10 +97,31 @@ function textarea(name: string, label: string, hint: string, value: string | und
 
 // ---------- Organiser ----------
 
+/** Typed names with what each matched to at sign-up, e.g. "Bob T → Robert Tan", "Grace (could be several)". */
+function typedNames(r: Response, kind: "want" | "avoid", nameOf: Map<string, string>): string {
+  const typed = kind === "want" ? r.wantWith : r.avoid;
+  if (typed.length === 0) return `<span class="muted">-</span>`;
+  return typed
+    .map((t) => {
+      const m = r.matches.find((x) => x.kind === kind && x.typed.toLowerCase() === t.toLowerCase());
+      if (m?.status === "matched" && m.matchedEmail) {
+        const name = nameOf.get(m.matchedEmail);
+        if (!name) return `<span class="amber">${esc(t)} (no longer signed up)</span>`;
+        return name.toLowerCase() === t.toLowerCase() ? esc(name) : `${esc(t)} → ${esc(name)}`;
+      }
+      if (m?.status === "ambiguous") return `<span class="amber">${esc(t)} (could be several)</span>`;
+      if (m?.status === "not_found") return `<span class="amber">${esc(t)} (not signed up then)</span>`;
+      return `<span class="muted">${esc(t)} (not checked)</span>`;
+    })
+    .join("<br>");
+}
+
 export function responsesSection(count: string, responses: Response[]): string {
+  const nameOf = new Map(responses.map((r) => [r.email, r.name]));
   const rows = responses
     .map(
       (r, i) => `<tr><td class="num">${i + 1}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td>
+        <td class="names">${typedNames(r, "want", nameOf)}</td><td class="names">${typedNames(r, "avoid", nameOf)}</td>
         <td class="when">${esc(when(r.createdAt))}${r.updatedAt !== r.createdAt ? ` <span class="muted">(updated ${esc(when(r.updatedAt))})</span>` : ""}</td></tr>`,
     )
     .join("");
