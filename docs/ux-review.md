@@ -4,7 +4,7 @@ Reviewed 3 Dec 2026, using the seeded sample data (187 sign-ups, 19 tables, 34 f
 
 All proposed fixes stay inside `src/views.ts` (markup, CSS, inline scripts) and wording, plus tests. None of them change routes, data or planner logic.
 
-**Status:** waiting for your go-ahead on which findings to fix. Later sections will add before-and-after notes for each one that's done.
+**Status:** all high and medium findings (H1–H7, M1–M5) are fixed; see [Before and after](#before-and-after) at the end. The low findings (L1–L3) are not done, except L3, which H3 covered.
 
 ## What already works
 
@@ -115,3 +115,28 @@ Focus relies on browser defaults, which look different on blue buttons, chips an
 - Turning the responses table into cards on phones. The organiser works on a laptop (see the brief), so hiding columns (M2) is enough.
 - Changing flag wording, such as the repeated "(table 1)" inside table 1's card. That text comes from `src/planner.ts`, which the graph-planner session owns.
 - A skip link. Each page has a single main area, with headings to jump between.
+
+## Before and after
+
+Fixed 3 Dec 2026 in six commits, all in `src/views.ts` plus tests. Tests went from 89 to 92, and the new ones check the labels, aria attributes and live regions. I checked each change in the browser at desktop width and at 375px.
+
+| ID | Before | After | Commit |
+|---|---|---|---|
+| H5 | Field and chip borders were 1.26:1. | New `--field-line` colour: 3.35:1 on white. | 8c91254 |
+| M4 | Browser-default focus rings and link colours. | One `:focus-visible` style everywhere (3px accent outline; dark on blue buttons), and links in the accent blue. | 8c91254 |
+| H1 | The 187-row table was a live region, read out again every 15 s. | No live table. A hidden `role="status"` line reads the new count, only when it changes, and the table is left alone if nothing changed. | b2c25d6 |
+| M2 | No search. Headers scrolled away. At 375px the table was 492px wide in a 301px box that couldn't take keyboard focus. | A "Find a name" box (JS only, shows "8 of 187 shown", still applied after refreshes). The header row stays at the top on desktop. The scroll box is a labelled, focusable region. Below 560px "Signed up" is also hidden, so the table fits: 301px in 301px. | b2c25d6 |
+| M3 | The share link was a muted "/signup", and "Seating plan" was buried in the setup card. | A "Next steps" bar under the heading shows the full address (for example `http://localhost:3013/signup`), a Copy link button, and "Seating plan →". | b2c25d6 |
+| M5 | The paste-CSV box had no label, and ✓ was read out as "check mark". | The textarea is labelled by "Or paste the CSV text". The ✓ is hidden from screen readers, which hear "(picked from the invite list)" instead. | b2c25d6 |
+| H3, L3 | Errors were plain text after the input. Nothing was marked invalid, and the title didn't change. | Every field has a real `<label for>`. Hint and error are linked with `aria-describedby`, and a field with an error gets `aria-invalid="true"`. The title starts "Error: ". On the sign-up form, an error summary ("Please fix these 2 things") with links to each field appears at the top and gets focus. The email hint now comes before the box. | 28d5bdb, d94624e |
+| H6 | Three identical "Someone to sit with" boxes, the questions were plain `<span>`s, and "Your name" had no real label. | Each list is a `<fieldset>` with its question as the `<legend>` and its hint and error linked. Boxes read "Person 1 to sit with", "Person 2 to sit with" and so on, and new ones keep the numbering. "+ Add another person" says which list it adds to. | d94624e |
+| H4 | Without JS: 3 sit-with boxes and 1 avoid box. | Without JS: all 9 sit-with boxes and 3 avoid boxes. With JS the script trims the empty ones, so it looks as before (3 and 1). | d94624e |
+| H2 | Picking a chip or "Keep …" sent focus to `<body>`. | Focus goes back to that name box. Checked: after Tab and Enter on "Grace Lee", focus is on `#want-1`. | fbc65af |
+| H7 | Each suggestion area was a live region: "Looking up…", then every chip, then cleared on each keystroke. | One hidden status line for the form says, for example, "3 suggestions from the invite list. Press Tab to choose, or keep typing." or "Grace Lee is on the invite list." The chip row is a group labelled "Suggestions for “Grace”". | fbc65af |
+| M1 | 34 flags spread across 19 cards, and "34 flags" was plain text. | A "Flags: 34 flags at 18 tables" box links to each flagged table, with its count. Each card shows a "2 flags" badge, red if there's an avoid conflict. Avoid-conflict flags come first and start "Avoid conflict:". "34 flags" in the summary links to the box. | c616124 |
+
+Still open:
+- L1, plainer wording (for example "Avoid conflicts" and an explanation for "Review deadline").
+- L2, the full-width Save button on desktop.
+- With 18 of 19 sample tables flagged, the flag box mostly lists every table. If that holds with real data, sorting it by number of flags, or showing only unmet requests and avoid conflicts, might help more.
+- I tested with keyboard and in the browser, not with an actual screen reader (NVDA or VoiceOver).
