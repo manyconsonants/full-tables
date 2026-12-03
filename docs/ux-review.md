@@ -140,3 +140,26 @@ Still open:
 - L2, the full-width Save button on desktop.
 - With 18 of 19 sample tables flagged, the flag box mostly lists every table. If that holds with real data, sorting it by number of flags, or showing only unmet requests and avoid conflicts, might help more.
 - I tested with keyboard and in the browser, not with an actual screen reader (NVDA or VoiceOver).
+
+## Round 2: design critique (/impeccable critique)
+
+On 3 Dec 2026 a second review scored the app **24/40 (Acceptable)**, with 7 major, 16 minor and 10 polish findings. The full critique is in `.impeccable/critique/`. Its biggest finding: **23 of the plan's 34 flags were first names kept on the sign-up form with one click** ("Grace", "Siti"), so the gap between 84% and the 90% aim is mostly made on the sign-up form. You chose to tackle that first, allowed small data changes, and asked for the tables to be drawn.
+
+| Finding | Before | After | Commit |
+|---|---|---|---|
+| F1, F5, F15 | "Grace" showed 3 of the 12 Graces with "Did you mean:", and "Keep 'Grace'" was a chip just like a person. | Up to 6 names that start with what was typed are shown, without the AI. Past 6, the form says "12 people on the invite list match 'Grace'. Type a surname to find the right one." When the suggestions share the name, it asks "Which Grace?". Keep becomes a quieter "Keep just 'Grace'" link, with a note: "If you don't pick one, we may not be able to seat you together." | fb26e91 |
+| F2, F4, F32 | The done page said "Thanks, Ann" and nothing else. The intro said "Send this again with the same email". | The done page shows the email the table goes to, the names asked for, how many to avoid (not who), and a "Wrong email, or want to change something?" link. The intro says new answers replace earlier ones, so include everyone again. | eb1023b |
+| F21 | Attendees were never told which event. | An optional **event name** in setup (new `event_name` column, added to older databases when they open). It heads the sign-up, done, closed and organiser pages, and the page title. | fa19781 |
+| F9, F16, F17, F29, plus the request to draw the tables | 19 lists of names with "· 10 people", and flags in table order, all the same amber. | Each card draws the table as a ring of seats: filled, empty (dashed), flagged (amber) or avoid conflict (red), with "full" or "3 empty seats". Flagged people get a dot in the list. Flags are grouped worst first (avoid conflicts, not seated with anyone they asked for, split groups, partly met, unchecked avoid names, repeat sign-ups), each linking to its table. Each card links "Back to all flags", and the badge says "Avoid conflict" in words. | d37cd53 |
+| F19, F24, F30, F33, detector `side-tab` | Amber with a 4px left stripe for both system notices and seating flags (35 detector hits on the plan page). Save stretched across its column. Chips were 30px. Labels were 14.4px. | System notices use a neutral blue box, and amber means seating flags only. Every flag has a full border and tint, with no side stripe (detector: 35 → 0). Save is its natural width. Chips are 44px on phones. List questions are 1.05rem semibold. Selection, caret and numbers follow the palette. | ef46ddf |
+
+Not done, as follow-ups:
+- **F3:** fixing "which Siti?" on the plan page, and linking a flag to the person's response row.
+- **F6:** a draft or sent status and a Send step. Stories 4–5 cover this.
+- **F7, F8, F31:** confirm before replacing the invite list, remaking the plan, or changing the table size after sign-ups.
+- **F12, F13:** filtering responses to rows with problems; find, export and print on the plan page.
+- **F18:** the "already signed up" warning firing before an email is typed.
+- **F27:** the 15-second refresh replacing the table a keyboard user is reading.
+- **F4 in full:** prefilling earlier answers. Not done, because anyone who typed someone else's email would then see that person's answers.
+- Flagged seats are worked out from the flag text, because `planner.ts` belongs to the graph-planner session. If flags gain a person id, use that instead.
+- The detector still counts 18 "card inside a card" hits (the tinted flags inside table cards) and some single-word line breaks.
