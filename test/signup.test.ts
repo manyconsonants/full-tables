@@ -63,9 +63,18 @@ test("form has name boxes for self, sit-with and avoid", async () => {
   ]);
   const html = await (await fetch(`${origin}/signup`)).text();
   assert.match(html, /data-field="self"/);
-  assert.equal(html.match(/type="text" name="want"/g)?.length, 3);
-  assert.equal(html.match(/type="text" name="avoid"/g)?.length, 1);
+  // Without JavaScript every sit-with box is there; the script trims empty ones to 3 (and avoid to 1).
+  assert.equal(html.match(/type="text" name="want"/g)?.length, 9);
+  assert.equal(html.match(/type="text" name="avoid"/g)?.length, 3);
   assert.match(html, /suggest names from the invite list/);
+  // Labels: a real label for your name, a legend per list, and each box numbered.
+  assert.match(html, /<label for="name">Your name<\/label>/);
+  assert.match(html, /<fieldset class="field" aria-describedby="want-hint">\s*<legend>Who do you want to sit with\?<\/legend>/);
+  assert.match(html, /id="want-1" aria-label="Person 1 to sit with"/);
+  assert.match(html, /id="want-9" aria-label="Person 9 to sit with"/);
+  assert.match(html, /id="avoid-1" aria-label="Person 1 to avoid"/);
+  assert.match(html, /\+ Add another person<span class="sr-only"> to sit with<\/span>/);
+  assert.ok(!html.includes(`class="error-summary"`), "no error summary on a fresh form");
 });
 
 test("suggestions: obvious ones instantly, others from the AI, never emails", async () => {
@@ -133,6 +142,16 @@ test("invalid input is refused with messages and kept in the form, picks include
   assert.match(html, /up to 9 people/);
   assert.match(html, /value="nope"/);
   assert.match(html, /name="want" value="Robert Tan"[\s\S]*?name="wantKey" value="bob@dept.x"[\s\S]*?On the invite list/);
+  // Errors are summarised at the top with links to the fields, and tied to each field.
+  assert.match(html, /<title>Error: Sign up<\/title>/);
+  assert.match(html, /<div class="error-summary" role="alert" tabindex="-1" autofocus>\s*<h2>Please fix these 3 things<\/h2>/);
+  assert.match(html, /<a href="#name">Enter your name\.<\/a>/);
+  assert.match(html, /<a href="#email">Enter a valid email address\.<\/a>/);
+  assert.match(html, /<a href="#want-1">You can name up to 9/);
+  assert.match(html, /id="name" aria-describedby="name-error" aria-invalid="true"/);
+  assert.match(html, /id="email" [^>]*aria-describedby="email-hint email-error" aria-invalid="true"/);
+  assert.match(html, /<fieldset class="field has-error" aria-describedby="want-hint want-error">/);
+  assert.match(html, /<span class="error" id="want-error">/);
 });
 
 test("after the sign-up deadline the form and suggestions are closed", async () => {

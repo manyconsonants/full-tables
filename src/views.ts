@@ -33,6 +33,12 @@ const CSS = `
   .field { display:flex; flex-direction:column; gap:4px; font-size:.9rem; }
   .field input, .field textarea { font:inherit; padding:8px 10px; border:1px solid var(--field-line); border-radius:6px; }
   .field textarea { min-height: 7.5em; resize: vertical; }
+  fieldset.field { border:0; margin:0; padding:0; min-width:0; }
+  fieldset.field legend { padding:0; margin-bottom:4px; }
+  .error-summary { border:3px solid var(--bad); border-radius:10px; background:var(--card); padding:16px 20px; margin-top:20px; }
+  .error-summary h2 { margin:0 0 8px; }
+  .error-summary ul { margin:0; padding-left:1.2em; }
+  .error-summary a { color:var(--bad); font-weight:600; }
   .hint { color:var(--muted); font-size:.85rem; }
   .has-error input, .has-error textarea { border-color: var(--bad); }
   .error { color:var(--bad); font-size:.85rem; }
@@ -368,23 +374,33 @@ export function signupClosedPage(status: "not_set_up" | "closed"): string {
   return layout("Sign up", `<h1>Sign up</h1><section><p>${msg}</p></section>`, { narrow: true });
 }
 
-/** One name box with its picked-invitee key and a place for suggestions. */
-function personField(fieldName: "name" | "want" | "avoid", kind: "self" | "want" | "avoid", e: NameEntry | null, label = "") {
+const listLabel = { want: "to sit with", avoid: "to avoid" } as const;
+
+/** One name box with its picked-invitee key and a place for suggestions. Box n of a list is labelled "Person n to sit with". */
+function personField(fieldName: "name" | "want" | "avoid", e: NameEntry | null, n = 0, error = false) {
   const keyName = fieldName === "name" ? "selfKey" : `${fieldName}Key`;
+  const kind = fieldName === "name" ? "self" : fieldName;
+  const naming =
+    fieldName === "name"
+      ? `id="name"${error ? ` aria-describedby="name-error" aria-invalid="true"` : ""}`
+      : `id="${fieldName}-${n}" aria-label="Person ${n} ${listLabel[fieldName]}"`;
   return `<div class="person" data-field="${kind}">
-      ${label}
-      <input type="text" name="${fieldName}" value="${esc(e?.typed ?? "")}" autocomplete="${kind === "self" ? "name" : "off"}" aria-label="${kind === "self" ? "Your name" : kind === "want" ? "Someone to sit with" : "Someone to avoid"}">
+      <input type="text" name="${fieldName}" value="${esc(e?.typed ?? "")}" autocomplete="${kind === "self" ? "name" : "off"}" ${naming}>
       <input type="hidden" name="${keyName}" value="${esc(e?.inviteeKey ?? "")}">
       <div class="sugg" aria-live="polite">${e?.inviteeKey ? `<span class="picked">✓ On the invite list</span>` : ""}</div>
     </div>`;
 }
 
-function personList(fieldName: "want" | "avoid", entries: NameEntry[], max: number, minRows: number) {
-  const rows = Math.min(max, Math.max(minRows, entries.length + 1));
-  return `<div class="people" data-max="${max}" data-field-name="${fieldName}">
-      ${Array.from({ length: rows }, (_, i) => personField(fieldName, fieldName, entries[i] ?? null)).join("")}
+/**
+ * A list of name boxes. Without JavaScript every box is there (up to noJsRows); the script trims
+ * empty ones down to minRows and shows "Add another person" instead.
+ */
+function personList(fieldName: "want" | "avoid", entries: NameEntry[], max: number, minRows: number, noJsRows: number) {
+  const rows = Math.min(max, Math.max(noJsRows, entries.length + 1));
+  return `<div class="people" data-max="${max}" data-min="${minRows}" data-field-name="${fieldName}" data-label="${listLabel[fieldName]}">
+      ${Array.from({ length: rows }, (_, i) => personField(fieldName, entries[i] ?? null, i + 1)).join("")}
     </div>
-    <button type="button" class="secondary add-person" hidden>+ Add another person</button>`;
+    <button type="button" class="secondary add-person" hidden>+ Add another person<span class="sr-only"> ${listLabel[fieldName]}</span></button>`;
 }
 
 export function signupFormPage(m: {
@@ -393,50 +409,68 @@ export function signupFormPage(m: {
   deadline: string;
   hasInvitees: boolean;
 }): string {
-  const err = (e: string | undefined) => (e ? `<span class="error">${esc(e)}</span>` : "");
+  const err = (key: keyof SignupFormErrors) =>
+    m.errors[key] ? `<span class="error" id="${key}-error">${esc(m.errors[key])}</span>` : "";
+  const describedBy = (key: "want" | "avoid") => `${key}-hint${m.errors[key] ? ` ${key}-error` : ""}`;
   const self: NameEntry = { typed: m.form.name, inviteeKey: m.form.selfKey };
+  const target = { name: "name", email: "email", want: "want-1", avoid: "avoid-1" } as const;
+  const problems = (["name", "email", "want", "avoid"] as const).filter((k) => m.errors[k]);
+  const summary = problems.length
+    ? `<div class="error-summary" role="alert" tabindex="-1" autofocus>
+      <h2>${problems.length === 1 ? "Please fix this" : `Please fix these ${problems.length} things`}</h2>
+      <ul>${problems.map((k) => `<li><a href="#${target[k]}">${esc(m.errors[k]!)}</a></li>`).join("")}</ul>
+    </div>`
+    : "";
   const body = `
   <h1>Sign up</h1>
   <p class="muted">Sign-up closes ${esc(deadlineText(m.deadline))}. Already signed up? Send this again with the same email to change your answers.</p>
+  ${summary}
   <section>
     <form class="stack" method="post" action="/signup" novalidate id="signup">
       <div class="field${m.errors.name ? " has-error" : ""}">
-        <span>Your name</span>
-        ${personField("name", "self", self)}
-        ${err(m.errors.name)}
+        <label for="name">Your name</label>
+        ${personField("name", self, 0, Boolean(m.errors.name))}
+        ${err("name")}
       </div>
       ${field("email", "Your email", "email", m.form.email, m.errors.email, 'autocomplete="email" required', "Only used to update your answers and to tell you your table.")}
-      <div class="field${m.errors.want ? " has-error" : ""}">
-        <span>Who do you want to sit with?</span>
-        <span class="hint">Optional, up to ${MAX_SIT_WITH} people.${m.hasInvitees ? " As you type, we suggest names from the invite list; pick one or keep what you typed." : ""}</span>
-        ${personList("want", m.form.want, MAX_SIT_WITH, 3)}
-        ${err(m.errors.want)}
-      </div>
-      <div class="field${m.errors.avoid ? " has-error" : ""}">
-        <span>Anyone you'd rather not sit with?</span>
-        <span class="hint">Optional. Only the organiser sees this.</span>
-        ${personList("avoid", m.form.avoid, MAX_AVOID, 1)}
-        ${err(m.errors.avoid)}
-      </div>
+      <fieldset class="field${m.errors.want ? " has-error" : ""}" aria-describedby="${describedBy("want")}">
+        <legend>Who do you want to sit with?</legend>
+        <span class="hint" id="want-hint">Optional, up to ${MAX_SIT_WITH} people.${m.hasInvitees ? " As you type, we suggest names from the invite list; pick one or keep what you typed." : ""}</span>
+        ${personList("want", m.form.want, MAX_SIT_WITH, 3, MAX_SIT_WITH)}
+        ${err("want")}
+      </fieldset>
+      <fieldset class="field${m.errors.avoid ? " has-error" : ""}" aria-describedby="${describedBy("avoid")}">
+        <legend>Anyone you'd rather not sit with?</legend>
+        <span class="hint" id="avoid-hint">Optional. Only the organiser sees this.</span>
+        ${personList("avoid", m.form.avoid, MAX_AVOID, 1, 3)}
+        ${err("avoid")}
+      </fieldset>
       <div class="buttons"><button type="submit">Sign up</button></div>
     </form>
   </section>`;
-  return layout("Sign up", body, { narrow: true, script: m.hasInvitees ? SIGNUP_SCRIPT : ADD_ROW_SCRIPT });
+  return layout(`${problems.length ? "Error: " : ""}Sign up`, body, { narrow: true, script: m.hasInvitees ? SIGNUP_SCRIPT : ADD_ROW_SCRIPT });
 }
 
-// Adds another name box (works with or without suggestions).
+// Trims the empty name boxes rendered for no-JS use, and adds another box on request (with or without suggestions).
 const ADD_ROW_SCRIPT = `
 document.querySelectorAll(".people").forEach((list) => {
   const btn = list.nextElementSibling;
-  const max = Number(list.dataset.max);
+  const max = Number(list.dataset.max), min = Number(list.dataset.min);
+  let lastFilled = -1;
+  [...list.children].forEach((r, i) => { if (r.querySelector("input[type=text]").value.trim()) lastFilled = i; });
+  [...list.children].slice(Math.max(min, lastFilled + 2)).forEach((r) => r.remove());
   const update = () => { btn.hidden = list.children.length >= max; };
   btn.addEventListener("click", () => {
     const row = list.lastElementChild.cloneNode(true);
+    const n = list.children.length + 1;
     row.querySelectorAll("input").forEach((i) => (i.value = ""));
     row.querySelector(".sugg").textContent = "";
+    const text = row.querySelector("input[type=text]");
+    text.id = list.dataset.fieldName + "-" + n;
+    text.setAttribute("aria-label", "Person " + n + " " + list.dataset.label);
     list.appendChild(row);
     if (window.setupPerson) window.setupPerson(row);
-    row.querySelector("input[type=text]").focus();
+    text.focus();
     update();
   });
   update();
