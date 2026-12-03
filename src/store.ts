@@ -4,11 +4,20 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { type EventSettings, isValidEmail, normaliseEmail } from "./core.ts";
 
+/** What one typed name was matched to at sign-up. matchedEmail is set only for a single clear match. */
+export type NameMatch = {
+  typed: string;
+  kind: "want" | "avoid";
+  status: "matched" | "ambiguous" | "not_found" | "unchecked";
+  matchedEmail: string | null;
+};
+
 export type Response = {
   email: string; // normalised; one row per email
   name: string;
-  wantWith: string[];
-  avoid: string[];
+  wantWith: string[]; // names as typed
+  avoid: string[]; // names as typed
+  matches: NameMatch[];
   createdAt: string;
   updatedAt: string;
 };
@@ -18,6 +27,7 @@ export type ResponseInput = {
   name: string;
   wantWith?: string[];
   avoid?: string[];
+  matches?: NameMatch[];
 };
 
 type ResponseRow = {
@@ -25,6 +35,7 @@ type ResponseRow = {
   name: string;
   want_with: string;
   avoid: string;
+  matches: string;
   created_at: string;
   updated_at: string;
 };
@@ -44,10 +55,14 @@ export function openStore(path: string) {
       name TEXT NOT NULL,
       want_with TEXT NOT NULL DEFAULT '[]',
       avoid TEXT NOT NULL DEFAULT '[]',
+      matches TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
   `);
+  // Databases made before story 2 lack the matches column.
+  const cols = db.prepare("PRAGMA table_info(responses)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "matches")) db.exec("ALTER TABLE responses ADD COLUMN matches TEXT NOT NULL DEFAULT '[]'");
 
   /** The secret in the organiser link. Created once, on first use. */
   function organiserKey(): string {
@@ -85,12 +100,20 @@ export function openStore(path: string) {
     const existed = db.prepare("SELECT 1 FROM responses WHERE email = ?").get(email) !== undefined;
     const ts = now.toISOString();
     db.prepare(
-      `INSERT INTO responses (email, name, want_with, avoid, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO responses (email, name, want_with, avoid, matches, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(email) DO UPDATE SET
-         name = excluded.name, want_with = excluded.want_with,
-         avoid = excluded.avoid, updated_at = excluded.updated_at`,
-    ).run(email, name, JSON.stringify(input.wantWith ?? []), JSON.stringify(input.avoid ?? []), ts, ts);
+         name = excluded.name, want_with = excluded.want_with, avoid = excluded.avoid,
+         matches = excluded.matches, updated_at = excluded.updated_at`,
+    ).run(
+      email,
+      name,
+      JSON.stringify(input.wantWith ?? []),
+      JSON.stringify(input.avoid ?? []),
+      JSON.stringify(input.matches ?? []),
+      ts,
+      ts,
+    );
     return existed ? "updated" : "added";
   }
 
@@ -101,6 +124,7 @@ export function openStore(path: string) {
       name: r.name,
       wantWith: JSON.parse(r.want_with),
       avoid: JSON.parse(r.avoid),
+      matches: JSON.parse(r.matches),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     }));

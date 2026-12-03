@@ -19,6 +19,7 @@ test("a second sign-up with the same email updates the row, not adds one", () =>
     name: "Ann Lee",
     wantWith: [],
     avoid: ["Cy"],
+    matches: [],
     createdAt: t0.toISOString(),
     updatedAt: t1.toISOString(),
   });
@@ -47,6 +48,33 @@ test("settings are empty until saved, then read back", () => {
   assert.deepEqual(s.getSettings(), settings);
   s.saveSettings({ ...settings, tableSize: 8 });
   assert.equal(s.getSettings()?.tableSize, 8);
+});
+
+test("name matches are stored with the row and replaced on update", () => {
+  const s = openStore(":memory:");
+  const matches = [{ typed: "Bo T", kind: "want" as const, status: "matched" as const, matchedEmail: "bo@example.com" }];
+  s.upsertResponse({ email: "ann@example.com", name: "Ann", wantWith: ["Bo T"], matches });
+  assert.deepEqual(s.listResponses()[0].matches, matches);
+  s.upsertResponse({ email: "ann@example.com", name: "Ann" });
+  assert.deepEqual(s.listResponses()[0].matches, []);
+});
+
+test("a database from before story 2 gains the matches column and keeps its rows", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const dir = mkdtempSync(join(tmpdir(), "full-tables-"));
+  const path = join(dir, "old.db");
+  try {
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE responses (email TEXT PRIMARY KEY, name TEXT NOT NULL, want_with TEXT NOT NULL DEFAULT '[]',
+      avoid TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      INSERT INTO responses VALUES ('ann@example.com', 'Ann', '[]', '[]', '2027-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z');`);
+    old.close();
+    const s = openStore(path);
+    assert.deepEqual(s.listResponses()[0].matches, []);
+    s.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the organiser key is random, stable, and survives a restart", () => {
