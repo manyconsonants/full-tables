@@ -168,3 +168,11 @@ test("names are escaped when the form is shown again", async () => {
   assert.ok(!html.includes("<img src=x"));
   assert.match(html, /&lt;img/);
 });
+
+test("suggestions are announced through one status line, not every change in each box", async () => {
+  const html = await (await fetch(`${origin}/signup`)).text();
+  assert.match(html, /<p class="sr-only" role="status" id="sugg-status"><\/p>/);
+  assert.ok(!/class="sugg" aria-live/.test(html), "suggestion areas aren't live regions themselves");
+  assert.match(html, /role", "group"/, "chips are grouped");
+  assert.match(html, /input\.focus\(\)/, "focus goes back to the name box after a pick");
+});

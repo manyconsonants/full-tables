@@ -387,7 +387,7 @@ function personField(fieldName: "name" | "want" | "avoid", e: NameEntry | null, 
   return `<div class="person" data-field="${kind}">
       <input type="text" name="${fieldName}" value="${esc(e?.typed ?? "")}" autocomplete="${kind === "self" ? "name" : "off"}" ${naming}>
       <input type="hidden" name="${keyName}" value="${esc(e?.inviteeKey ?? "")}">
-      <div class="sugg" aria-live="polite">${e?.inviteeKey ? `<span class="picked">✓ On the invite list</span>` : ""}</div>
+      <div class="sugg">${e?.inviteeKey ? `<span class="picked">✓ On the invite list</span>` : ""}</div>
     </div>`;
 }
 
@@ -447,6 +447,7 @@ export function signupFormPage(m: {
       </fieldset>
       <div class="buttons"><button type="submit">Sign up</button></div>
     </form>
+    <p class="sr-only" role="status" id="sugg-status"></p>
   </section>`;
   return layout(`${problems.length ? "Error: " : ""}Sign up`, body, { narrow: true, script: m.hasInvitees ? SIGNUP_SCRIPT : ADD_ROW_SCRIPT });
 }
@@ -479,6 +480,7 @@ document.querySelectorAll(".people").forEach((list) => {
 // Suggestions from the invite list as people type. Builds DOM with textContent only.
 const SIGNUP_SCRIPT = `
 const emailInput = document.querySelector("input[name=email]");
+const status = document.getElementById("sugg-status");
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 window.setupPerson = (box) => {
   const input = box.querySelector("input[type=text]");
@@ -486,13 +488,20 @@ window.setupPerson = (box) => {
   const out = box.querySelector(".sugg");
   let timer, seq = 0;
   const show = (...nodes) => { out.replaceChildren(...nodes); };
-  const pick = (s) => {
+  // One quiet status line for the whole form, so screen readers hear the result, not every change.
+  const say = (text) => { status.textContent = ""; setTimeout(() => { status.textContent = text; }, 50); };
+  const pick = (s, fromChip) => {
     input.value = s.name; hidden.value = s.key;
     const nodes = [el("span", "picked", "✓ On the invite list")];
+    let message = s.name + " is on the invite list.";
     if (box.dataset.field === "self" && s.alreadySignedUp) {
-      nodes.push(el("p", "flag", s.name + " has already signed up with another email. If that's you, use that same email so your answers are updated instead of added twice."));
+      const warning = s.name + " has already signed up with another email. If that's you, use that same email so your answers are updated instead of added twice.";
+      nodes.push(el("p", "flag", warning));
+      message += " " + warning;
     }
     show(...nodes);
+    say(message);
+    if (fromChip) input.focus();
   };
   input.addEventListener("input", () => {
     hidden.value = ""; show(); clearTimeout(timer);
@@ -507,21 +516,31 @@ window.setupPerson = (box) => {
         const data = await r.json();
         if (mine !== seq) return;
         const list = data.suggestions || [];
-        const norm = (s) => s.trim().toLowerCase().replace(/\\s+/g, " ");
+        const norm = (s) => s.trim().toLowerCase().replace(/\s+/g, " ");
         const exact = list.filter((s) => norm(s.name) === norm(q));
-        if (exact.length === 1) return pick(exact[0]);
-        if (list.length === 0) return show(el("span", "hint", "Not on the invite list. That's fine, we'll keep what you typed."));
+        if (exact.length === 1) return pick(exact[0], false);
+        if (list.length === 0) {
+          show(el("span", "hint", "Not on the invite list. That's fine, we'll keep what you typed."));
+          return say("Not on the invite list. We'll keep what you typed.");
+        }
         const wrap = el("div", "choices");
+        wrap.setAttribute("role", "group");
+        wrap.setAttribute("aria-label", "Suggestions for “" + q + "”");
         wrap.append(el("span", "hint", "Did you mean:"));
         for (const s of list) {
           const b = el("button", "chip", s.name); b.type = "button";
-          b.addEventListener("click", () => pick(s));
+          b.addEventListener("click", () => pick(s, true));
           wrap.append(b);
         }
         const keep = el("button", "chip keep", "Keep “" + q + "”"); keep.type = "button";
-        keep.addEventListener("click", () => show(el("span", "hint", "Keeping “" + q + "”.")));
+        keep.addEventListener("click", () => {
+          show(el("span", "hint", "Keeping “" + q + "”."));
+          say("Keeping “" + q + "”.");
+          input.focus();
+        });
         wrap.append(keep);
         show(wrap);
+        say(list.length + (list.length === 1 ? " suggestion" : " suggestions") + " from the invite list. Press Tab to choose, or keep typing.");
       } catch { if (mine === seq) show(); }
     }, 500);
   });
