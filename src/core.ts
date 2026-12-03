@@ -46,46 +46,6 @@ export function isValidEmail(email: string): boolean {
 export const MAX_SIT_WITH = 9;
 /** Not in the brief: a sanity limit only, so the form can't be stuffed. */
 export const MAX_AVOID = 20;
-const MAX_NAME_LENGTH = 100;
-
-/** One name per line; trims, collapses spaces, drops blanks and case-insensitive repeats. */
-export function parseNames(text: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const name = line.trim().replace(/\s+/g, " ");
-    if (name === "" || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    out.push(name);
-  }
-  return out;
-}
-
-export type SignupInput = { name?: string; email?: string; wantWith?: string; avoid?: string };
-export type Signup = { name: string; email: string; wantWith: string[]; avoid: string[] };
-export type SignupResult = { ok: true; value: Signup } | { ok: false; errors: Partial<Record<keyof Signup, string>> };
-
-export function validateSignup(input: SignupInput): SignupResult {
-  const errors: Partial<Record<keyof Signup, string>> = {};
-  const name = (input.name ?? "").trim().replace(/\s+/g, " ");
-  const email = (input.email ?? "").trim();
-  const wantWith = parseNames(input.wantWith ?? "");
-  const avoid = parseNames(input.avoid ?? "");
-
-  if (name === "") errors.name = "Enter your name.";
-  else if (name.length > MAX_NAME_LENGTH) errors.name = "That name is too long.";
-  if (!isValidEmail(email)) errors.email = "Enter a valid email address.";
-  if (wantWith.length > MAX_SIT_WITH) errors.wantWith = `You can name up to ${MAX_SIT_WITH} people (you named ${wantWith.length}).`;
-  else if (wantWith.some((n) => n.length > MAX_NAME_LENGTH)) errors.wantWith = "One of these names is too long.";
-  if (avoid.length > MAX_AVOID) errors.avoid = `You can name up to ${MAX_AVOID} people to avoid.`;
-  else if (avoid.some((n) => n.length > MAX_NAME_LENGTH)) errors.avoid = "One of these names is too long.";
-  const inBoth = wantWith.filter((w) => avoid.some((a) => a.toLowerCase() === w.toLowerCase()));
-  if (inBoth.length > 0 && !errors.avoid) errors.avoid = `${inBoth.join(", ")} is in both lists. Pick one.`;
-
-  if (Object.keys(errors).length > 0) return { ok: false, errors };
-  return { ok: true, value: { name, email: normaliseEmail(email), wantWith, avoid } };
-}
-
 /** Sign-up is open from setup until the sign-up deadline (organiser's local time). */
 export function signupStatus(settings: EventSettings | null, now: Date): "not_set_up" | "open" | "closed" {
   if (!settings) return "not_set_up";

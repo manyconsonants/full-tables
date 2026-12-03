@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { aiConfigFromEnv, createCompleter } from "./ai.ts";
 import { createApp } from "./app.ts";
 import { createChecker } from "./matcher.ts";
+import { createSuggester } from "./suggest.ts";
 import { openStore } from "./store.ts";
 
 const dbPath = process.env.DB_PATH ?? "data/full-tables.db";
@@ -12,7 +13,12 @@ const port = Number(process.env.PORT ?? 3000);
 mkdirSync(dirname(dbPath), { recursive: true });
 const store = openStore(dbPath);
 const ai = aiConfigFromEnv();
-const app = createApp(store, { checkSignup: createChecker(ai ? createCompleter(ai) : null) });
+const complete = ai ? createCompleter(ai) : null;
+const app = createApp(store, {
+  checkSignup: createChecker(complete),
+  suggester: createSuggester(complete),
+  aiLookupsPerMinute: 60,
+});
 
 createServer((req, res) => {
   app(req, res).catch((err) => {
@@ -26,7 +32,7 @@ createServer((req, res) => {
   console.log(`Attendee sign-up form:             http://localhost:${port}/signup`);
   console.log(
     ai
-      ? `Name checks: on (${ai.model} via ${ai.baseUrl})`
-      : `Name checks: OFF. Set OPENCODE_API_KEY to turn them on; sign-ups still work without them.`,
+      ? `AI name suggestions: on (${ai.model} via ${ai.baseUrl})`
+      : `AI name suggestions: OFF (spelling-based only). Add OPENCODE_API_KEY to .env to turn them on.`,
   );
 });

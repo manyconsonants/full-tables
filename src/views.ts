@@ -1,5 +1,5 @@
-import { MAX_SIT_WITH, type EventSettings, type Signup, type SettingsInput, type SignupInput } from "./core.ts";
-import type { SignupCheck } from "./matcher.ts";
+import { MAX_AVOID, MAX_SIT_WITH, type EventSettings, type SettingsInput } from "./core.ts";
+import type { NameEntry, SignupForm, SignupFormErrors } from "./signup.ts";
 import type { Response } from "./store.ts";
 import type { Plan } from "./planner.ts";
 import type { Invitee } from "./invitees.ts";
@@ -46,6 +46,18 @@ const CSS = `
   .num { width:3em; color:var(--muted); }
   .when { white-space:nowrap; }
   .amber { color:var(--amber); }
+  .people { display:flex; flex-direction:column; gap:10px; }
+  .person { display:flex; flex-direction:column; gap:4px; }
+  .person input[type=text] { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+  .has-error .person input[type=text] { border-color: var(--bad); }
+  .sugg:empty { display:none; }
+  .sugg { font-size:.85rem; }
+  .sugg .flag { margin:6px 0 0; }
+  .choices { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .chip { padding:4px 10px; font-size:.85rem; border-radius:999px; background:var(--card); color:var(--accent); border:1px solid var(--accent); align-self:auto; }
+  .chip.keep { color:var(--muted); border-color:var(--line); }
+  .picked { color:var(--good); }
+  .add-person { align-self:start; padding:6px 12px; font-size:.9rem; }
   td.names { font-size:.85rem; }
   td { vertical-align: top; }
   .scroll { overflow-x:auto; }
@@ -87,14 +99,6 @@ function field(name: string, label: string, type: string, value: string | undefi
     </label>`;
 }
 
-function textarea(name: string, label: string, hint: string, value: string | undefined, error: string | undefined) {
-  return `<label class="field${error ? " has-error" : ""}">
-      <span>${label}</span>
-      <span class="hint">${hint}</span>
-      <textarea name="${name}" rows="5">${esc(value ?? "")}</textarea>
-      ${error ? `<span class="error">${esc(error)}</span>` : ""}
-    </label>`;
-}
 
 // ---------- Organiser ----------
 
@@ -294,71 +298,133 @@ export function signupClosedPage(status: "not_set_up" | "closed"): string {
   return layout("Sign up", `<h1>Sign up</h1><section><p>${msg}</p></section>`, { narrow: true });
 }
 
+/** One name box with its picked-invitee key and a place for suggestions. */
+function personField(fieldName: "name" | "want" | "avoid", kind: "self" | "want" | "avoid", e: NameEntry | null, label = "") {
+  const keyName = fieldName === "name" ? "selfKey" : `${fieldName}Key`;
+  return `<div class="person" data-field="${kind}">
+      ${label}
+      <input type="text" name="${fieldName}" value="${esc(e?.typed ?? "")}" autocomplete="${kind === "self" ? "name" : "off"}" aria-label="${kind === "self" ? "Your name" : kind === "want" ? "Someone to sit with" : "Someone to avoid"}">
+      <input type="hidden" name="${keyName}" value="${esc(e?.inviteeKey ?? "")}">
+      <div class="sugg" aria-live="polite">${e?.inviteeKey ? `<span class="picked">✓ On the invite list</span>` : ""}</div>
+    </div>`;
+}
+
+function personList(fieldName: "want" | "avoid", entries: NameEntry[], max: number, minRows: number) {
+  const rows = Math.min(max, Math.max(minRows, entries.length + 1));
+  return `<div class="people" data-max="${max}" data-field-name="${fieldName}">
+      ${Array.from({ length: rows }, (_, i) => personField(fieldName, fieldName, entries[i] ?? null)).join("")}
+    </div>
+    <button type="button" class="secondary add-person" hidden>+ Add another person</button>`;
+}
+
 export function signupFormPage(m: {
-  form: SignupInput;
-  errors: Partial<Record<keyof Signup, string>>;
+  form: SignupForm;
+  errors: SignupFormErrors;
   deadline: string;
-  notice?: string;
+  hasInvitees: boolean;
 }): string {
+  const err = (e: string | undefined) => (e ? `<span class="error">${esc(e)}</span>` : "");
+  const self: NameEntry = { typed: m.form.name, inviteeKey: m.form.selfKey };
   const body = `
   <h1>Sign up</h1>
   <p class="muted">Sign-up closes ${esc(deadlineText(m.deadline))}. Already signed up? Send this again with the same email to change your answers.</p>
-  ${m.notice ? `<p class="flag">${esc(m.notice)}</p>` : ""}
   <section>
-    <form class="stack" method="post" action="/signup" novalidate>
-      ${field("name", "Your name", "text", m.form.name, m.errors.name, 'autocomplete="name" required')}
+    <form class="stack" method="post" action="/signup" novalidate id="signup">
+      <div class="field${m.errors.name ? " has-error" : ""}">
+        <span>Your name</span>
+        ${personField("name", "self", self)}
+        ${err(m.errors.name)}
+      </div>
       ${field("email", "Your email", "email", m.form.email, m.errors.email, 'autocomplete="email" required')}
       <p class="hint" style="margin:-10px 0 0">Only used to update your answers and to tell you your table.</p>
-      ${textarea("wantWith", "Who do you want to sit with?", `Optional. One name per line, up to ${MAX_SIT_WITH} people. Their full name helps.`, m.form.wantWith, m.errors.wantWith)}
-      ${textarea("avoid", "Anyone you'd rather not sit with?", "Optional. One name per line. Only the organiser sees this.", m.form.avoid, m.errors.avoid)}
-      <div class="buttons"><button type="submit" name="action" value="check">Sign up</button></div>
+      <div class="field${m.errors.want ? " has-error" : ""}">
+        <span>Who do you want to sit with?</span>
+        <span class="hint">Optional, up to ${MAX_SIT_WITH} people.${m.hasInvitees ? " As you type, we suggest names from the invite list; pick one or keep what you typed." : ""}</span>
+        ${personList("want", m.form.want, MAX_SIT_WITH, 3)}
+        ${err(m.errors.want)}
+      </div>
+      <div class="field${m.errors.avoid ? " has-error" : ""}">
+        <span>Anyone you'd rather not sit with?</span>
+        <span class="hint">Optional. Only the organiser sees this.</span>
+        ${personList("avoid", m.form.avoid, MAX_AVOID, 1)}
+        ${err(m.errors.avoid)}
+      </div>
+      <div class="buttons"><button type="submit">Sign up</button></div>
     </form>
   </section>`;
-  return layout("Sign up", body, { narrow: true });
+  return layout("Sign up", body, { narrow: true, script: m.hasInvitees ? SIGNUP_SCRIPT : ADD_ROW_SCRIPT });
 }
 
-const q = (s: string) => `“${esc(s)}”`;
-/** "A", "A or B", "A, B or C". */
-export const orList = (names: string[]) => {
-  const e = names.map(esc);
-  return e.length <= 1 ? (e[0] ?? "") : `${e.slice(0, -1).join(", ")} or ${e.at(-1)}`;
-};
+// Adds another name box (works with or without suggestions).
+const ADD_ROW_SCRIPT = `
+document.querySelectorAll(".people").forEach((list) => {
+  const btn = list.nextElementSibling;
+  const max = Number(list.dataset.max);
+  const update = () => { btn.hidden = list.children.length >= max; };
+  btn.addEventListener("click", () => {
+    const row = list.lastElementChild.cloneNode(true);
+    row.querySelectorAll("input").forEach((i) => (i.value = ""));
+    row.querySelector(".sugg").textContent = "";
+    list.appendChild(row);
+    if (window.setupPerson) window.setupPerson(row);
+    row.querySelector("input[type=text]").focus();
+    update();
+  });
+  update();
+});`;
 
-export function signupCheckPage(m: { token: string; signup: Signup; check: SignupCheck }): string {
-  const flags: string[] = [];
-  for (const name of m.check.possiblySelf) {
-    flags.push(
-      `Someone named <strong>${esc(name)}</strong> has already signed up. If that's you, go back and use the same email you used then, so you don't end up with two seats.`,
-    );
-  }
-  for (const n of m.check.names) {
-    const list = n.kind === "want" ? "sit with" : "avoid";
-    if (n.status === "ambiguous") flags.push(`${q(n.typed)} (${list}) could be ${orList(n.candidates)}. Go back and type their full name.`);
-    if (n.status === "not_found")
-      flags.push(`${q(n.typed)} (${list}) hasn't signed up yet. That's fine if they'll sign up later; otherwise check the spelling.`);
-  }
-  const matched = m.check.names.filter((n) => n.status === "matched");
-
-  const body = `
-  <h1>Check before you sign up</h1>
-  <p class="muted">Nothing is saved yet. You can fix these or sign up as is.</p>
-  <section>
-    ${flags.map((f) => `<p class="flag">${f}</p>`).join("")}
-    ${
-      matched.length > 0
-        ? `<h2>We matched</h2><ul class="plain">${matched.map((n) => `<li>${q(n.typed)} → ${esc(n.candidates[0])}${n.kind === "avoid" ? " (avoid)" : ""}</li>`).join("")}</ul>`
-        : ""
+// Suggestions from the invite list as people type. Builds DOM with textContent only.
+const SIGNUP_SCRIPT = `
+const emailInput = document.querySelector("input[name=email]");
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+window.setupPerson = (box) => {
+  const input = box.querySelector("input[type=text]");
+  const hidden = box.querySelector("input[type=hidden]");
+  const out = box.querySelector(".sugg");
+  let timer, seq = 0;
+  const show = (...nodes) => { out.replaceChildren(...nodes); };
+  const pick = (s) => {
+    input.value = s.name; hidden.value = s.key;
+    const nodes = [el("span", "picked", "✓ On the invite list")];
+    if (box.dataset.field === "self" && s.alreadySignedUp) {
+      nodes.push(el("p", "flag", s.name + " has already signed up with another email. If that's you, use that same email so your answers are updated instead of added twice."));
     }
-  </section>
-  <form method="post" action="/signup">
-    <input type="hidden" name="token" value="${esc(m.token)}">
-    <div class="buttons" style="margin-top:20px">
-      <button type="submit" name="action" value="edit" class="secondary">Go back and edit</button>
-      <button type="submit" name="action" value="confirm">Sign up as is</button>
-    </div>
-  </form>`;
-  return layout("Check your sign-up", body, { narrow: true });
-}
+    show(...nodes);
+  };
+  input.addEventListener("input", () => {
+    hidden.value = ""; show(); clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      show(el("span", "hint", "Looking up…"));
+      try {
+        const r = await fetch("/signup/suggest", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ q, field: box.dataset.field, email: emailInput.value }) });
+        const data = await r.json();
+        if (mine !== seq) return;
+        const list = data.suggestions || [];
+        const norm = (s) => s.trim().toLowerCase().replace(/\\s+/g, " ");
+        const exact = list.filter((s) => norm(s.name) === norm(q));
+        if (exact.length === 1) return pick(exact[0]);
+        if (list.length === 0) return show(el("span", "hint", "Not on the invite list. That's fine, we'll keep what you typed."));
+        const wrap = el("div", "choices");
+        wrap.append(el("span", "hint", "Did you mean:"));
+        for (const s of list) {
+          const b = el("button", "chip", s.name); b.type = "button";
+          b.addEventListener("click", () => pick(s));
+          wrap.append(b);
+        }
+        const keep = el("button", "chip keep", "Keep “" + q + "”"); keep.type = "button";
+        keep.addEventListener("click", () => show(el("span", "hint", "Keeping “" + q + "”.")));
+        wrap.append(keep);
+        show(wrap);
+      } catch { if (mine === seq) show(); }
+    }, 500);
+  });
+};
+document.querySelectorAll(".person").forEach(window.setupPerson);
+${ADD_ROW_SCRIPT}`;
 
 export function signupDonePage(m: { name: string; outcome: "added" | "updated" }): string {
   const body = `

@@ -5,140 +5,147 @@ import type { AddressInfo } from "node:net";
 import { createApp } from "../src/app.ts";
 import { openStore, type Store } from "../src/store.ts";
 import { createChecker } from "../src/matcher.ts";
+import { createSuggester } from "../src/suggest.ts";
 
 let server: Server;
 let store: Store;
 let origin: string;
 let clock = new Date("2027-01-05T12:00");
-// What the fake AI replies; tests set it. null = AI not configured.
-let aiReply: string | null = null;
-// The JSON messages the fake AI received.
-let aiCalls: { signed_up: { id: string; name: string }[] }[] = [];
+// What the fake AI replies, by prompt type. null = AI fails.
+let checkReply: string | null = null;
+let suggestReply: string | null = null;
+let aiCalls = 0;
 
 before(async () => {
   store = openStore(":memory:");
-  const checker = createChecker(async (_s, user) => {
-    aiCalls.push(JSON.parse(user));
-    if (aiReply === null) throw new Error("no AI");
-    return aiReply;
-  }, () => {});
-  server = createServer(createApp(store, { checkSignup: checker, now: () => clock }));
+  const complete = async (system: string) => {
+    aiCalls++;
+    const reply = system.includes("invite list") ? suggestReply : checkReply;
+    if (reply === null) throw new Error("no AI");
+    return reply;
+  };
+  server = createServer(createApp(store, {
+    checkSignup: createChecker(complete, () => {}),
+    suggester: createSuggester(complete, () => {}),
+    aiLookupsPerMinute: 1000,
+    now: () => clock,
+  }));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 after(() => server.close());
 beforeEach(() => {
-  aiReply = null;
-  aiCalls = [];
+  checkReply = null;
+  suggestReply = null;
+  aiCalls = 0;
   clock = new Date("2027-01-05T12:00");
 });
 
-const post = (fields: Record<string, string>) =>
+const post = (fields: [string, string][]) =>
   fetch(`${origin}/signup`, { method: "POST", body: new URLSearchParams(fields), redirect: "manual" });
-const hidden = (html: string) => html.match(/name="token" value="([^"]+)"/)?.[1] ?? "";
+const suggest = (q: string, field = "want", email = "") =>
+  fetch(`${origin}/signup/suggest`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q, field, email }) });
 
-test("before setup the form isn't open", async () => {
-  const html = await (await fetch(`${origin}/signup`)).text();
-  assert.match(html, /isn't open yet/);
-  assert.match(await (await post({ name: "A", email: "a@x.com" })).text(), /isn't open yet/);
+test("before setup the form and suggestions are closed", async () => {
+  assert.match(await (await fetch(`${origin}/signup`)).text(), /isn't open yet/);
+  assert.equal((await suggest("Robert")).status, 403);
+  assert.match(await (await post([["name", "A"], ["email", "a@x.com"]])).text(), /isn't open yet/);
   assert.equal(store.countResponses(), 0);
 });
 
-test("setup opens the form", async () => {
+test("form has name boxes for self, sit-with and avoid", async () => {
   store.saveSettings({ tableSize: 10, signupDeadline: "2027-01-10T18:00", reviewDeadline: "2027-01-12T18:00" });
+  store.replaceInvitees([
+    { key: "bob@dept.x", name: "Robert Tan", email: "bob@dept.x" },
+    { key: "ann@dept.x", name: "Ann Lee", email: "ann@dept.x" },
+    { key: "name:ann ng", name: "Ann Ng", email: null },
+    { key: "name:cy ong", name: "Cy Ong", email: null },
+  ]);
   const html = await (await fetch(`${origin}/signup`)).text();
-  assert.match(html, /Who do you want to sit with\?/);
-  assert.match(html, /name="email"/);
+  assert.match(html, /data-field="self"/);
+  assert.equal(html.match(/type="text" name="want"/g)?.length, 3);
+  assert.equal(html.match(/type="text" name="avoid"/g)?.length, 1);
+  assert.match(html, /suggest names from the invite list/);
 });
 
-test("first sign-up: nobody to match, typed names flagged as not signed up yet", async () => {
-  const r = await post({ name: "Robert Tan", email: "bob@example.com", wantWith: "Ann Lee" });
-  const html = await r.text();
-  assert.match(html, /Check before you sign up/);
-  assert.match(html, /“Ann Lee” \(sit with\) hasn't signed up yet/);
-  assert.equal(store.countResponses(), 0, "nothing saved before confirming");
-  assert.equal(aiCalls.length, 0, "no AI call when nobody else has signed up");
+test("suggestions: obvious ones instantly, others from the AI, never emails", async () => {
+  let r = await (await suggest("rob")).json();
+  assert.deepEqual(r, { suggestions: [{ key: "bob@dept.x", name: "Robert Tan" }] });
+  assert.equal(aiCalls, 0);
 
-  const done = await (await post({ action: "confirm", token: hidden(html) })).text();
-  assert.match(done, /You're signed up/);
-  assert.equal(store.countResponses(), 1);
-  assert.equal(store.listResponses()[0].matches[0].status, "not_found");
+  suggestReply = '{"matches": ["i2", "i3"]}';
+  r = await (await suggest("Annie")).json();
+  assert.deepEqual(r.suggestions.map((s: { name: string }) => s.name), ["Ann Lee", "Ann Ng"]);
+  assert.equal(aiCalls, 1);
+  assert.ok(r.suggestions.every((s: { email?: string }) => s.email === undefined), "emails never sent to the browser");
 });
 
-test("clean sign-up with no flags saves straight away", async () => {
-  aiReply = '{"possible_self": [], "names": [{"i": 0, "matches": ["p1"]}]}';
-  const html = await (await post({ name: "Ann Lee", email: "ann@example.com", wantWith: "Bob Tan" })).text();
+test("picked and typed names: saved straight away, no warning page; typed names quietly matched", async () => {
+  checkReply = '{"possible_self": [], "names": []}';
+  const html = await (await post([
+    ["name", "Ann Lee"], ["selfKey", "ann@dept.x"], ["email", "ann.personal@x.com"],
+    ["want", "Robert Tan"], ["wantKey", "bob@dept.x"],
+    ["want", "Zed Quill"], ["wantKey", ""],
+    ["want", ""], ["wantKey", ""],
+    ["avoid", "Cy Ong"], ["avoidKey", "name:cy ong"],
+  ])).text();
   assert.match(html, /You're signed up/);
-  assert.equal(aiCalls.length, 1);
-  assert.deepEqual(aiCalls[0].signed_up, [{ id: "p1", name: "Robert Tan" }]);
-  const ann = store.listResponses().find((r) => r.email === "ann@example.com")!;
-  assert.deepEqual(ann.matches, [{ typed: "Bob Tan", kind: "want", status: "matched", matchedEmail: "bob@example.com" }]);
+  const ann = store.listResponses().find((r) => r.email === "ann.personal@x.com")!;
+  assert.equal(ann.selfKey, "ann@dept.x");
+  assert.deepEqual(ann.wantWith, ["Robert Tan", "Zed Quill"]);
+  assert.deepEqual(ann.matches, [
+    { typed: "Robert Tan", kind: "want", status: "picked", matchedEmail: null, inviteeKey: "bob@dept.x" },
+    { typed: "Zed Quill", kind: "want", status: "not_found", matchedEmail: null },
+    { typed: "Cy Ong", kind: "avoid", status: "picked", matchedEmail: null, inviteeKey: "name:cy ong" },
+  ]);
 });
 
-test("possible duplicate and unclear names are shown to the signer, never other emails", async () => {
-  // Same sign-up time, so rows are in sign-up order: p1 = Robert Tan, p2 = Ann Lee.
-  aiReply = '{"possible_self": ["p2"], "names": [{"i": 0, "matches": ["p1", "p2"]}]}';
-  const html = await (await post({ name: "Annie Lee", email: "annie.l@example.com", wantWith: "A" })).text();
-  assert.match(html, /Someone named <strong>Ann Lee<\/strong> has already signed up/);
-  assert.match(html, /“A” \(sit with\) could be Robert Tan or Ann Lee/);
-  assert.ok(!html.includes("ann@example.com") && !html.includes("bob@example.com"));
-  assert.equal(store.countResponses(), 2, "not saved yet");
-
-  // Go back: form comes back filled in; the token is used up.
-  const token = hidden(html);
-  const back = await (await post({ action: "edit", token })).text();
-  assert.match(back, /value="Annie Lee"/);
-  assert.match(back, />A<\/textarea>/);
-  const again = await (await post({ action: "confirm", token })).text();
-  assert.match(again, /took too long/);
-  assert.equal(store.countResponses(), 2);
+test("picking yourself when that invitee already signed up with another email: told before submitting", async () => {
+  let r = await (await suggest("Ann Lee", "self", "someone.else@x.com")).json();
+  assert.equal(r.suggestions[0].alreadySignedUp, true);
+  r = await (await suggest("Ann Lee", "self", "ANN.personal@x.com")).json();
+  assert.equal(r.suggestions[0].alreadySignedUp, false, "not when it's their own earlier sign-up");
+  r = await (await suggest("Ann Lee", "want")).json();
+  assert.equal(r.suggestions[0].alreadySignedUp, undefined);
 });
 
 test("AI failure never blocks a sign-up", async () => {
-  aiReply = null; // checker throws
-  const html = await (await post({ name: "Cy Ong", email: "cy@example.com", wantWith: "Nobody Known" })).text();
+  checkReply = null;
+  const html = await (await post([["name", "Cy Ong"], ["email", "cy@x.com"], ["want", "Somebody"]])).text();
   assert.match(html, /You're signed up/);
-  assert.equal(store.listResponses().find((r) => r.email === "cy@example.com")!.matches[0].status, "unchecked");
+  assert.equal(store.listResponses().find((r) => r.email === "cy@x.com")!.matches[0].status, "unchecked");
 });
 
-test("same email again updates the row and is excluded from its own duplicate check", async () => {
-  aiReply = '{"possible_self": [], "names": []}';
-  const html = await (await post({ name: "Cy Ong", email: "CY@example.com" })).text();
-  assert.match(html, /Answers updated/);
-  assert.ok(!JSON.stringify(aiCalls[0]).includes("Cy Ong\"}"), "own row not sent as someone else");
-  assert.equal(store.listResponses().filter((r) => r.email === "cy@example.com").length, 1);
+test("same email again updates the row", async () => {
+  checkReply = '{"possible_self": [], "names": []}';
+  assert.match(await (await post([["name", "Cy Ong"], ["email", "CY@x.com"]])).text(), /Answers updated/);
+  assert.equal(store.listResponses().filter((r) => r.email === "cy@x.com").length, 1);
 });
 
-test("invalid input is refused with messages and kept in the form", async () => {
-  const r = await post({ name: "", email: "nope", wantWith: Array.from({ length: 10 }, (_, i) => `P${i}`).join("\n") });
+test("invalid input is refused with messages and kept in the form, picks included", async () => {
+  const fields: [string, string][] = [["name", ""], ["email", "nope"], ["want", "Robert Tan"], ["wantKey", "bob@dept.x"]];
+  for (let i = 0; i < 9; i++) fields.push(["want", `P${i}`], ["wantKey", ""]);
+  const r = await post(fields);
   assert.equal(r.status, 400);
   const html = await r.text();
   assert.match(html, /Enter your name/);
   assert.match(html, /valid email/);
   assert.match(html, /up to 9 people/);
   assert.match(html, /value="nope"/);
+  assert.match(html, /name="want" value="Robert Tan"[\s\S]*?name="wantKey" value="bob@dept.x"[\s\S]*?On the invite list/);
 });
 
-test("after the sign-up deadline the form is closed", async () => {
+test("after the sign-up deadline the form and suggestions are closed", async () => {
   clock = new Date("2027-01-10T18:01");
   const before = store.countResponses();
   assert.match(await (await fetch(`${origin}/signup`)).text(), /Sign-up has closed/);
-  const r = await post({ name: "Late", email: "late@example.com" });
-  assert.equal(r.status, 410);
+  assert.equal((await post([["name", "Late"], ["email", "late@x.com"]])).status, 410);
+  assert.equal((await suggest("Robert")).status, 403);
   assert.equal(store.countResponses(), before);
 });
 
-test("names are escaped on the check page", async () => {
-  aiReply = '{"possible_self": [], "names": [{"i": 0, "matches": []}]}';
-  const html = await (await post({ name: "X", email: "x@example.com", wantWith: "<img src=x onerror=alert(1)>" })).text();
+test("names are escaped when the form is shown again", async () => {
+  const html = await (await post([["name", "<img src=x onerror=alert(1)>"], ["email", "bad"]])).text();
   assert.ok(!html.includes("<img src=x"));
   assert.match(html, /&lt;img/);
-});
-
-test("candidate lists read naturally", async () => {
-  const { orList } = await import("../src/views.ts");
-  assert.equal(orList(["A"]), "A");
-  assert.equal(orList(["A", "B"]), "A or B");
-  assert.equal(orList(["A", "B", "C"]), "A, B or C");
-  assert.equal(orList(["<b>"]), "&lt;b&gt;");
 });

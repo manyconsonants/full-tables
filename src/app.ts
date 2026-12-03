@@ -1,31 +1,24 @@
 // HTTP handling. No framework: node:http plus server-rendered HTML.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import {
-  countLine,
-  DEFAULT_TABLE_SIZE,
-  PLAN_AIM,
-  type SettingsInput,
-  type Signup,
-  type SignupInput,
-  signupStatus,
-  validateSettings,
-  validateSignup,
-} from "./core.ts";
-import { type CheckSignup, hasFlags, type SignupCheck } from "./matcher.ts";
-import type { Store } from "./store.ts";
+import { timingSafeEqual } from "node:crypto";
+import { countLine, DEFAULT_TABLE_SIZE, normaliseEmail, PLAN_AIM, type SettingsInput, signupStatus, validateSettings } from "./core.ts";
+import type { CheckSignup } from "./matcher.ts";
+import type { NameMatch, Store } from "./store.ts";
 import { makePlan } from "./planner.ts";
-import { parseInviteList } from "./invitees.ts";
-import { organiserPage, planPage, responsesSection, signupCheckPage, signupClosedPage, signupDonePage, signupFormPage } from "./views.ts";
+import { type Invitee, parseInviteList } from "./invitees.ts";
+import { checkSignupForm, type NameEntry, type SignupForm } from "./signup.ts";
+import { createRateLimiter, type Suggester } from "./suggest.ts";
+import { organiserPage, planPage, responsesSection, signupClosedPage, signupDonePage, signupFormPage } from "./views.ts";
 
 export type AppOptions = {
+  /** Quietly matches names kept as typed against people already signed up. */
   checkSignup: CheckSignup;
+  /** Recommends invitees as people type. Without it, the form has no suggestions. */
+  suggester?: Suggester;
+  /** AI suggestion lookups allowed per visitor per minute; past that, suggestions skip the AI. */
+  aiLookupsPerMinute?: number;
   now?: () => Date;
 };
-
-/** A sign-up waiting for the signer to look at its flags. Kept in memory; lost on restart. */
-type Pending = { signup: Signup; check: SignupCheck; expires: number };
-const PENDING_TTL_MS = 30 * 60 * 1000;
 
 function sameKey(given: string, actual: string): boolean {
   const a = Buffer.from(given);
@@ -33,13 +26,21 @@ function sameKey(given: string, actual: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-async function readForm(req: IncomingMessage, limit = 100_000): Promise<Record<string, string>> {
+async function readBody(req: IncomingMessage, limit: number): Promise<string> {
   let body = "";
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > limit) throw new Error("Form too large");
+    if (body.length > limit) throw new Error("Request too large");
   }
-  return Object.fromEntries(new URLSearchParams(body));
+  return body;
+}
+
+async function readParams(req: IncomingMessage, limit = 100_000): Promise<URLSearchParams> {
+  return new URLSearchParams(await readBody(req, limit));
+}
+
+async function readForm(req: IncomingMessage, limit = 100_000): Promise<Record<string, string>> {
+  return Object.fromEntries(await readParams(req, limit));
 }
 
 function send(res: ServerResponse, status: number, body: string, type = "text/html; charset=utf-8") {
@@ -52,6 +53,8 @@ function send(res: ServerResponse, status: number, body: string, type = "text/ht
   res.end(body);
 }
 
+const sendJson = (res: ServerResponse, status: number, data: unknown) => send(res, status, JSON.stringify(data), "application/json; charset=utf-8");
+
 function redirect(res: ServerResponse, location: string) {
   res.writeHead(303, { Location: location, "Referrer-Policy": "no-referrer" });
   res.end();
@@ -59,72 +62,102 @@ function redirect(res: ServerResponse, location: string) {
 
 const notFound = (res: ServerResponse) => send(res, 404, "Not found", "text/plain; charset=utf-8");
 
-const toForm = (s: Signup): SignupInput => ({ name: s.name, email: s.email, wantWith: s.wantWith.join("\n"), avoid: s.avoid.join("\n") });
+const emptyForm: SignupForm = { name: "", email: "", selfKey: null, want: [], avoid: [] };
 
 export function createApp(store: Store, opts: AppOptions) {
   const now = opts.now ?? (() => new Date());
-  const pending = new Map<string, Pending>();
+  const allowAi = createRateLimiter(opts.aiLookupsPerMinute ?? 60);
+  const inviteeMap = (): Map<string, Invitee> => new Map(store.listInvitees().map((i) => [i.key, i]));
 
-  function takePending(token: string | undefined): Pending | undefined {
-    const t = Date.now();
-    for (const [k, p] of pending) if (p.expires < t) pending.delete(k);
-    if (!token) return undefined;
-    const p = pending.get(token);
-    pending.delete(token);
-    return p;
+  /** Has someone other than this email already signed up as this invitee? */
+  function signedUpAsOther(inv: Invitee, email: string): boolean {
+    const me = email ? normaliseEmail(email) : "";
+    return store.listResponses().some((r) => r.email !== me && (r.selfKey === inv.key || (inv.email !== null && r.email === inv.email)));
   }
 
-  function save(res: ServerResponse, signup: Signup, check: SignupCheck) {
-    const outcome = store.upsertResponse({
-      email: signup.email,
-      name: signup.name,
-      wantWith: signup.wantWith,
-      avoid: signup.avoid,
-      matches: check.names.map(({ typed, kind, status, matchedEmail }) => ({ typed, kind, status, matchedEmail })),
-    }, now());
-    return send(res, 200, signupDonePage({ name: signup.name, outcome }));
+  async function handleSuggest(req: IncomingMessage, res: ServerResponse) {
+    if (req.method !== "POST") return notFound(res);
+    let body: { q?: unknown; field?: unknown; email?: unknown };
+    try {
+      body = JSON.parse(await readBody(req, 10_000));
+    } catch {
+      return sendJson(res, 400, { suggestions: [] });
+    }
+    const q = typeof body.q === "string" ? body.q.slice(0, 100) : "";
+    if (!opts.suggester || q.trim().length < 2) return sendJson(res, 200, { suggestions: [] });
+    const who = req.socket.remoteAddress ?? "unknown";
+    const { suggestions } = await opts.suggester.suggest(q, store.listInvitees(), { allowAi: allowAi(who) });
+    const email = typeof body.email === "string" ? body.email : "";
+    return sendJson(res, 200, {
+      suggestions: suggestions.map((inv) => ({
+        key: inv.key,
+        name: inv.name,
+        ...(body.field === "self" ? { alreadySignedUp: signedUpAsOther(inv, email) } : {}),
+      })),
+    });
   }
 
-  async function handleSignup(req: IncomingMessage, res: ServerResponse) {
+  async function handleSignup(req: IncomingMessage, res: ServerResponse, path: string) {
     const settings = store.getSettings();
     const status = signupStatus(settings, now());
-    if (status !== "open" || !settings) return send(res, status === "closed" ? 410 : 200, signupClosedPage(status));
-    const deadline = settings.signupDeadline;
+    if (status !== "open" || !settings) {
+      if (path === "/signup/suggest") return sendJson(res, 403, { suggestions: [] });
+      return send(res, status === "closed" ? 410 : 200, signupClosedPage(status));
+    }
+    if (path === "/signup/suggest") return handleSuggest(req, res);
 
-    if (req.method === "GET") return send(res, 200, signupFormPage({ form: {}, errors: {}, deadline }));
+    const deadline = settings.signupDeadline;
+    const invitees = inviteeMap();
+    const hasInvitees = invitees.size > 0 && !!opts.suggester;
+    if (req.method === "GET") return send(res, 200, signupFormPage({ form: emptyForm, errors: {}, deadline, hasInvitees }));
     if (req.method !== "POST") return notFound(res);
 
-    const form = await readForm(req);
+    const p = await readParams(req);
+    const result = checkSignupForm(
+      {
+        name: p.get("name") ?? "",
+        email: p.get("email") ?? "",
+        selfKey: p.get("selfKey") ?? "",
+        want: p.getAll("want"),
+        wantKeys: p.getAll("wantKey"),
+        avoid: p.getAll("avoid"),
+        avoidKeys: p.getAll("avoidKey"),
+      },
+      invitees,
+    );
+    if (!result.ok) return send(res, 400, signupFormPage({ form: result.value, errors: result.errors, deadline, hasInvitees }));
+    const form = result.value;
 
-    if (form.action === "confirm" || form.action === "edit") {
-      const p = takePending(form.token);
-      if (!p) {
-        return send(res, 200, signupFormPage({ form: {}, errors: {}, deadline, notice: "That took too long and wasn't saved. Please fill in the form again." }));
-      }
-      if (form.action === "edit") return send(res, 200, signupFormPage({ form: toForm(p.signup), errors: {}, deadline }));
-      return save(res, p.signup, p.check);
-    }
+    // Names kept as typed are quietly matched against people already signed up, for the planner.
+    const typed = (es: NameEntry[]) => es.filter((e) => !e.inviteeKey).map((e) => e.typed);
+    const others = store.listResponses().filter((r) => r.email !== form.email).map((r) => ({ email: r.email, name: r.name }));
+    const check = await opts.checkSignup({ signerName: form.name, wantWith: typed(form.want), avoid: typed(form.avoid), others });
+    const checked = new Map(check.names.map((n) => [`${n.kind}:${n.typed.toLowerCase()}`, n]));
+    const toMatch = (kind: "want" | "avoid") => (e: NameEntry): NameMatch => {
+      if (e.inviteeKey) return { typed: e.typed, kind, status: "picked", matchedEmail: null, inviteeKey: e.inviteeKey };
+      const n = checked.get(`${kind}:${e.typed.toLowerCase()}`);
+      return { typed: e.typed, kind, status: n?.status ?? "unchecked", matchedEmail: n?.matchedEmail ?? null };
+    };
 
-    const input: SignupInput = { name: form.name, email: form.email, wantWith: form.wantWith, avoid: form.avoid };
-    const result = validateSignup(input);
-    if (!result.ok) return send(res, 400, signupFormPage({ form: input, errors: result.errors, deadline }));
-
-    const signup = result.value;
-    const others = store.listResponses().filter((r) => r.email !== signup.email).map((r) => ({ email: r.email, name: r.name }));
-    const check = await opts.checkSignup({ signerName: signup.name, wantWith: signup.wantWith, avoid: signup.avoid, others });
-    if (!hasFlags(check)) return save(res, signup, check);
-
-    takePending(undefined); // prune expired
-    const token = randomBytes(16).toString("base64url");
-    pending.set(token, { signup, check, expires: Date.now() + PENDING_TTL_MS });
-    return send(res, 200, signupCheckPage({ token, signup, check }));
+    const outcome = store.upsertResponse(
+      {
+        email: form.email,
+        name: form.name,
+        selfKey: form.selfKey,
+        wantWith: form.want.map((e) => e.typed),
+        avoid: form.avoid.map((e) => e.typed),
+        matches: [...form.want.map(toMatch("want")), ...form.avoid.map(toMatch("avoid"))],
+      },
+      now(),
+    );
+    return send(res, 200, signupDonePage({ name: form.name, outcome }));
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
 
     if (url.pathname === "/" && req.method === "GET") return redirect(res, "/signup");
-    if (url.pathname === "/signup") return handleSignup(req, res);
+    if (url.pathname === "/signup" || url.pathname === "/signup/suggest") return handleSignup(req, res, url.pathname);
 
     const m = url.pathname.match(/^\/organiser\/([^/]+)(\/settings|\/responses|\/plan|\/invitees)?$/);
     if (!m || !sameKey(m[1], store.organiserKey())) return notFound(res);
@@ -179,7 +212,10 @@ export function createApp(store: Store, opts: AppOptions) {
     if (req.method === "POST" && sub === "/invitees") {
       const form = await readForm(req, 5_000_000);
       const result = parseInviteList(form.csv ?? "");
-      if (!result.error) store.replaceInvitees(result.invitees);
+      if (!result.error) {
+        store.replaceInvitees(result.invitees);
+        opts.suggester?.clear();
+      }
       const settings = store.getSettings();
       const formValues: SettingsInput = settings
         ? { tableSize: String(settings.tableSize), signupDeadline: settings.signupDeadline, reviewDeadline: settings.reviewDeadline }

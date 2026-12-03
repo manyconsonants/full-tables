@@ -72,37 +72,7 @@ test("validateSettings requires the review deadline after the sign-up deadline",
   }
 });
 
-import { MAX_SIT_WITH, parseNames, signupStatus, validateSignup } from "../src/core.ts";
-
-test("parseNames: one per line, tidied, no blanks or repeats", () => {
-  assert.deepEqual(parseNames("  Bob  Tan \n\nann lee\r\nAnn Lee\n  \nCy"), ["Bob Tan", "ann lee", "Cy"]);
-  assert.deepEqual(parseNames(""), []);
-});
-
-test("validateSignup accepts a good sign-up and normalises the email", () => {
-  const r = validateSignup({ name: " Ann  Lee ", email: " Ann@Example.com ", wantWith: "Bob\nCy", avoid: "" });
-  assert.deepEqual(r, { ok: true, value: { name: "Ann Lee", email: "ann@example.com", wantWith: ["Bob", "Cy"], avoid: [] } });
-});
-
-test("validateSignup: name and email are required, tablemates are optional", () => {
-  const r = validateSignup({});
-  assert.equal(r.ok, false);
-  if (!r.ok) assert.deepEqual(Object.keys(r.errors).sort(), ["email", "name"]);
-});
-
-test("validateSignup caps sit-with names at 9", () => {
-  const names = (n: number) => Array.from({ length: n }, (_, i) => `Person ${i}`).join("\n");
-  assert.equal(validateSignup({ name: "A", email: "a@x.com", wantWith: names(MAX_SIT_WITH) }).ok, true);
-  const r = validateSignup({ name: "A", email: "a@x.com", wantWith: names(MAX_SIT_WITH + 1) });
-  assert.equal(r.ok, false);
-  if (!r.ok) assert.match(r.errors.wantWith ?? "", /up to 9/);
-});
-
-test("validateSignup refuses the same name in both lists", () => {
-  const r = validateSignup({ name: "A", email: "a@x.com", wantWith: "Bob Tan", avoid: "bob tan" });
-  assert.equal(r.ok, false);
-  if (!r.ok) assert.match(r.errors.avoid ?? "", /both lists/);
-});
+import { signupStatus } from "../src/core.ts";
 
 test("signupStatus: closed after the sign-up deadline", () => {
   const s = { tableSize: 10, signupDeadline: "2027-01-10T18:00", reviewDeadline: "2027-01-12T18:00" };
