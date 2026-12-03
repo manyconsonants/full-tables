@@ -68,6 +68,10 @@ const CSS = `
   .chip.keep { color:var(--muted); border-color:var(--field-line); }
   .keep-link { background:none; border:0; padding:4px 2px; font-size:.85rem; color:var(--muted); text-decoration:underline; text-underline-offset:2px; align-self:auto; }
   .sugg-note { margin:6px 0 0; }
+  dl.saved { margin:16px 0; display:grid; gap:4px 0; }
+  dl.saved dt { color:var(--muted); font-size:.9rem; margin-top:8px; }
+  dl.saved dt:first-child { margin-top:0; }
+  dl.saved dd { margin:0; }
   .picked { color:var(--good); }
   .add-person { align-self:start; padding:6px 12px; font-size:.9rem; }
   td.names { font-size:.85rem; }
@@ -455,7 +459,7 @@ export function signupFormPage(m: {
     : "";
   const body = `
   <h1>Sign up</h1>
-  <p class="muted">Sign-up closes ${esc(deadlineText(m.deadline))}. Already signed up? Send this again with the same email to change your answers.</p>
+  <p class="muted">Sign-up closes ${esc(deadlineText(m.deadline))}. Already signed up? Sign up again with the same email. Your new answers replace your earlier ones, so include everyone again.</p>
   ${summary}
   <section>
     <form class="stack" method="post" action="/signup" novalidate id="signup">
@@ -587,12 +591,27 @@ window.setupPerson = (box) => {
 document.querySelectorAll(".person").forEach(window.setupPerson);
 ${ADD_ROW_SCRIPT}`;
 
-export function signupDonePage(m: { name: string; outcome: "added" | "updated" }): string {
+/** Shows back what was saved, so a typo in the email or a missing name can be caught now. */
+export function signupDonePage(m: {
+  name: string;
+  outcome: "added" | "updated";
+  email?: string;
+  sitWith?: string[];
+  avoidCount?: number;
+}): string {
+  const sitWith = m.sitWith ?? [];
+  const avoid = m.avoidCount ?? 0;
   const body = `
   <h1>${m.outcome === "updated" ? "Answers updated" : "You're signed up"}</h1>
   <section>
-    <p>Thanks, ${esc(m.name)}. ${m.outcome === "updated" ? "We've replaced your earlier answers." : "We'll email you your table and tablemates after sign-up closes."}</p>
-    <p class="muted">To change your answers before sign-up closes, sign up again with the same email.</p>
+    <p>Thanks, ${esc(m.name)}. ${m.outcome === "updated" ? "We've replaced your earlier answers with these." : "Here's what we saved."}</p>
+    <dl class="saved">
+      ${m.email ? `<dt>Your table goes to</dt><dd><strong>${esc(m.email)}</strong>, after sign-up closes</dd>` : ""}
+      <dt>You asked to sit with</dt>
+      <dd>${sitWith.length ? `<ul class="plain">${sitWith.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : `<span class="muted">Nobody in particular</span>`}</dd>
+      ${avoid ? `<dt>People to avoid</dt><dd>${avoid} ${avoid === 1 ? "person" : "people"} <span class="muted">(only the organiser sees who)</span></dd>` : ""}
+    </dl>
+    <p><a href="/signup">Wrong email, or want to change something?</a> <span class="muted">Fill in the form again with the same email before sign-up closes. Your new answers replace these, so include everyone again.</span></p>
   </section>`;
   return layout("Signed up", body, { narrow: true });
 }

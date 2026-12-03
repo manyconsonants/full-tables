@@ -99,7 +99,13 @@ test("picked and typed names: saved straight away, no warning page; typed names 
     ["avoid", "Cy Ong"], ["avoidKey", "name:cy ong"],
   ])).text();
   assert.match(html, /You're signed up/);
-  const ann = store.listResponses().find((r) => r.email === "ann.personal@x.com")!;
+  // The done page shows back what was saved, with a way to fix it.
+  assert.match(html, /Your table goes to<\/dt><dd><strong>ann\.personal@x\.com<\/strong>/);
+  assert.match(html, /<li>Robert Tan<\/li><li>Zed Quill<\/li>/);
+  assert.match(html, /1 person <span class="muted">\(only the organiser sees who\)/);
+  assert.ok(!html.includes("Cy Ong"), "avoid names aren't shown back");
+  assert.match(html, /<a href="\/signup">Wrong email, or want to change something\?<\/a>/);
+  const ann =store.listResponses().find((r) => r.email === "ann.personal@x.com")!;
   assert.equal(ann.selfKey, "ann@dept.x");
   assert.deepEqual(ann.wantWith, ["Robert Tan", "Zed Quill"]);
   assert.deepEqual(ann.matches, [

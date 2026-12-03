@@ -151,7 +151,11 @@ export function createApp(store: Store, opts: AppOptions) {
       },
       now(),
     );
-    return send(res, 200, signupDonePage({ name: form.name, outcome }));
+    return send(
+      res,
+      200,
+      signupDonePage({ name: form.name, outcome, email: form.email, sitWith: form.want.map((e) => e.typed), avoidCount: form.avoid.length }),
+    );
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
