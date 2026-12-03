@@ -113,7 +113,7 @@ test("organiser uploads the invite list as CSV text; bad files don't replace it"
   assert.equal((await fetch(`${origin}/organiser/wrong/invitees`, { method: "POST", body: "csv=Name%0AX" })).status, 404);
 });
 
-test("responses list marks picked names, and picked people who haven't signed up", async () => {
+test("responses list marks picked names; a picked tablemate counts as attending", async () => {
   store.replaceInvitees([
     { key: "name:robert tan", name: "Robert Tan", email: null },
     { key: "name:no show", name: "No Show", email: null },
@@ -128,7 +128,10 @@ test("responses list marks picked names, and picked people who haven't signed up
     ],
   });
   const html = await (await fetch(`${page}/responses`)).text();
-  assert.match(html, /Robert Tan <span class="picked" title="Picked from the invite list" aria-hidden="true">✓<\/span><span class="sr-only">\(picked from the invite list\)<\/span><br>No Show <span class="muted">\(not signed up\)<\/span>/);
+  assert.match(html, /Robert Tan <span class="picked" title="Picked from the invite list" aria-hidden="true">✓<\/span><span class="sr-only">\(picked from the invite list\)<\/span><br>No Show <span class="picked"[^>]*>✓<\/span>/);
+  // No Show didn't fill in the form but was picked, so they're attending and listed separately.
+  assert.match(html, /Picked by a colleague \((\d+)\)/);
+  assert.match(html, /<td>No Show<\/td><td><span class="amber">no email on the invite list<\/span><\/td><td class="names">Picker<\/td>/);
 });
 
 test("organiser page: only the count is announced, the table can be scrolled by keyboard, the share link is up top", async () => {

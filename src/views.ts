@@ -3,6 +3,7 @@ import type { NameEntry, SignupForm, SignupFormErrors } from "./signup.ts";
 import type { Response } from "./store.ts";
 import { type Plan, resolveInvitees } from "./planner.ts";
 import type { Invitee } from "./invitees.ts";
+import type { PickedAttendee } from "./attendees.ts";
 
 export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -178,9 +179,10 @@ function typedNames(r: Response, kind: "want" | "avoid", nameOf: Map<string, str
     .map((t) => {
       const m = r.matches.find((x) => x.kind === kind && x.typed.toLowerCase() === t.toLowerCase());
       if (m?.status === "picked" && m.inviteeKey) {
-        return inviteeEmail.has(m.inviteeKey)
+        // A tablemate picked from the list is attending either way (picking them signs them up).
+        return inviteeEmail.has(m.inviteeKey) || kind === "want"
           ? `${esc(t)} <span class="picked" title="Picked from the invite list" aria-hidden="true">✓</span><span class="sr-only">(picked from the invite list)</span>`
-          : `${esc(t)} <span class="muted">(not signed up)</span>`;
+          : `${esc(t)} <span class="muted">(not attending)</span>`;
       }
       if (m?.status === "matched" && m.matchedEmail) {
         const name = nameOf.get(m.matchedEmail);
@@ -194,7 +196,18 @@ function typedNames(r: Response, kind: "want" | "avoid", nameOf: Map<string, str
     .join("<br>");
 }
 
-export function responsesSection(count: string, responses: Response[], invitees: Invitee[] = []): string {
+/** People attending only because a colleague picked them as a tablemate. */
+function pickedSection(picked: PickedAttendee[]): string {
+  if (picked.length === 0) return "";
+  const rows = picked
+    .map((p) => `<tr><td>${esc(p.name)}</td><td>${p.hasEmail ? esc(p.email) : `<span class="amber">no email on the invite list</span>`}</td><td class="names">${p.pickedBy.map(esc).join("<br>")}</td></tr>`)
+    .join("");
+  return `<h3 id="picked-title">Picked by a colleague (${picked.length})</h3>
+    <p class="hint">They haven't filled in the form, but a colleague picked them as a tablemate, so they have a seat and get their own table message. If they fill in the form themselves, they move to the list above.</p>
+    <div class="scroll" tabindex="0" role="region" aria-labelledby="picked-title"><table class="picked-list"><thead><tr><th>Name</th><th>Email</th><th>Picked by</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+export function responsesSection(count: string, responses: Response[], invitees: Invitee[] = [], picked: PickedAttendee[] = []): string {
   const nameOf = new Map(responses.map((r) => [r.email, r.name]));
   const inviteeEmail = resolveInvitees(responses, invitees).emailOf;
   const rows = responses
@@ -209,7 +222,8 @@ export function responsesSection(count: string, responses: Response[], invitees:
       responses.length === 0
         ? `<p class="muted">No sign-ups yet.</p>`
         : `<div class="scroll" tabindex="0" role="region" aria-label="Sign-ups"><table class="responses"><thead><tr><th class="num">#</th><th>Name</th><th>Email</th><th>Sit with</th><th>Avoid</th><th>Signed up</th></tr></thead><tbody>${rows}</tbody></table></div>`
-    }`;
+    }
+    ${pickedSection(picked)}`;
 }
 
 type OrganiserModel = {
@@ -220,6 +234,7 @@ type OrganiserModel = {
   isSetUp: boolean;
   count: string;
   responses: Response[];
+  picked?: PickedAttendee[];
   invitees: Invitee[];
   upload?: { error: string | null; problems: string[]; count: number };
 };
@@ -281,7 +296,7 @@ export function organiserPage(m: OrganiserModel): string {
     <h2>Responses</h2>
     <p class="filter" hidden><label for="find-name">Find a name</label>
       <input type="search" id="find-name" autocomplete="off"> <span id="find-count" class="hint" aria-live="polite"></span></p>
-    <div id="responses">${responsesSection(m.count, m.responses, m.invitees)}</div>
+    <div id="responses">${responsesSection(m.count, m.responses, m.invitees, m.picked)}</div>
     <p class="sr-only" role="status" id="count-status"></p>
   </section>`;
   // Keep the count and list live without touching the setup form. Only the count is announced, and only when it changes.

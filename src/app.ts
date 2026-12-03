@@ -172,7 +172,7 @@ export function createApp(store: Store, opts: AppOptions) {
     // The page polls this to keep the count and list live without reloading the form.
     if (req.method === "GET" && sub === "/responses") {
       const v = view();
-      return send(res, 200, responsesSection(v.count, v.responses, v.invitees));
+      return send(res, 200, responsesSection(v.count, v.responses, v.invitees, v.picked));
     }
 
     if (await review.handleOrganiser(req, res, base, sub, url)) return;
