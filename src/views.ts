@@ -19,6 +19,9 @@ const CSS = `
   a { color:var(--accent); }
   :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
   button:focus-visible { outline-color:var(--ink); }
+  ::selection { background:#d5e1fa; color:var(--ink); }
+  input, textarea { caret-color:var(--accent); accent-color:var(--accent); }
+  table, .count, .stats, .count-pill { font-variant-numeric:tabular-nums; }
   .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
   * { box-sizing: border-box; }
   body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
@@ -31,11 +34,12 @@ const CSS = `
   form.grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; align-items:start; }
   form.grid .field:has(#eventName) { grid-column: 1 / -1; }
   form.stack { display:flex; flex-direction:column; gap:16px; }
-  .field { display:flex; flex-direction:column; gap:4px; font-size:.9rem; }
+  .field { display:flex; flex-direction:column; gap:4px; }
+  .field > label { font-weight:500; }
   .field input, .field textarea { font:inherit; padding:8px 10px; border:1px solid var(--field-line); border-radius:6px; }
   .field textarea { min-height: 7.5em; resize: vertical; }
   fieldset.field { border:0; margin:0; padding:0; min-width:0; }
-  fieldset.field legend { padding:0; margin-bottom:4px; }
+  fieldset.field legend { padding:0; margin-bottom:4px; font-size:1.05rem; font-weight:600; }
   .error-summary { border:3px solid var(--bad); border-radius:10px; background:var(--card); padding:16px 20px; margin-top:20px; }
   .error-summary h2 { margin:0 0 8px; }
   .error-summary ul { margin:0; padding-left:1.2em; }
@@ -45,10 +49,15 @@ const CSS = `
   .error { color:var(--bad); font-size:.85rem; }
   .buttons { display:flex; gap:12px; flex-wrap:wrap; }
   button { font:inherit; padding:9px 16px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; align-self:end; }
+  form.grid > button { justify-self:start; }
   button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
   .notice { color:var(--good); margin:12px 0 0; }
   .count { font-size:1.6rem; font-weight:600; margin:0 0 12px; }
-  .flag { background:var(--amber-bg); border-left:4px solid var(--amber); padding:10px 12px; border-radius:4px; margin:0 0 10px; }
+  .flag { background:var(--amber-bg); border:1px solid #e9c98f; color:#5c3700; padding:10px 12px; border-radius:6px; margin:0 0 10px; }
+  .notice-box { background:#eef3fc; border:1px solid #c3d3f2; padding:10px 12px; border-radius:6px; margin:12px 0; }
+  .notice-box ul { margin:0; padding-left:1.2em; }
+  .notice-title { margin:0 0 4px; font-weight:600; }
+  .bad-box { background:#fdecea; border-color:#f1b5ae; }
   ul.plain { list-style:none; padding:0; margin:0; }
   ul.plain li { padding:4px 0; }
   table { width:100%; border-collapse:collapse; font-size:.92rem; }
@@ -63,7 +72,7 @@ const CSS = `
   .has-error .person input[type=text] { border-color: var(--bad); }
   .sugg:empty { display:none; }
   .sugg { font-size:.85rem; }
-  .sugg .flag { margin:6px 0 0; }
+  .sugg .notice-box { margin:6px 0 0; }
   .choices { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .chip { padding:4px 10px; font-size:.85rem; border-radius:999px; background:var(--card); color:var(--accent); border:1px solid var(--accent); align-self:auto; }
   .chip.keep { color:var(--muted); border-color:var(--field-line); }
@@ -86,7 +95,7 @@ const CSS = `
   .filter input { font:inherit; padding:6px 10px; border:1px solid var(--field-line); border-radius:6px; margin-left:8px; max-width:100%; }
   .bad { color:var(--bad); }
   .good { color:var(--good); }
-  .bad-flag { background:#fdecea; border-left-color:var(--bad); }
+  .bad-flag { background:#fdecea; border-color:#f1b5ae; color:#7a1a10; }
   .stats li { padding:3px 0; }
   .tables { display:grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap:16px; margin-top:20px; }
   .tables section { margin-top:0; }
@@ -117,6 +126,8 @@ const CSS = `
   ul.flag-list li { padding:3px 0; }
   ul.flag-list a { font-weight:600; white-space:nowrap; }
   @media (max-width: 560px) {
+    .chip { min-height:44px; padding:8px 14px; }
+    .choices { gap:8px; }
     td:nth-child(3), th:nth-child(3), td:nth-child(6), th:nth-child(6) { display:none; }
     .scroll { overflow-x:auto; }
   }
@@ -219,9 +230,9 @@ function inviteSection(m: OrganiserModel): string {
         ? `<p class="muted">No invite list yet. Upload a CSV of everyone in the department who is invited: a name column, and an email column if you have one. Attendees get name suggestions from this list as they type.</p>`
         : `<p><strong>${m.invitees.length}</strong> invited${withEmail ? ` <span class="muted">(${withEmail} with email)</span>` : ""}: ${m.invitees.slice(0, 5).map((i) => esc(i.name)).join(", ")}${m.invitees.length > 5 ? ", …" : ""}</p>`
     }
-    ${u?.error ? `<p class="flag bad-flag">${esc(u.error)} The current list wasn't changed.</p>` : ""}
+    ${u?.error ? `<p class="notice-box bad-box" role="alert">${esc(u.error)} The current list wasn't changed.</p>` : ""}
     ${u && !u.error ? `<p class="notice" role="status">Uploaded ${u.count} ${u.count === 1 ? "person" : "people"}.</p>` : ""}
-    ${u && u.problems.length ? `<div class="flag"><p style="margin:0 0 4px">Worth checking:</p><ul style="margin:0;padding-left:1.2em">${u.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
+    ${u && u.problems.length ? `<div class="notice-box"><p class="notice-title">Worth checking:</p><ul>${u.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
     <form method="post" action="${esc(m.base)}/invitees" class="stack" id="invite-form">
       <label class="field"><span>CSV file</span><input type="file" accept=".csv,text/csv" id="invite-file"></label>
       <details><summary class="hint" id="invite-csv-label">Or paste the CSV text</summary>
@@ -346,10 +357,10 @@ export function planPage(m: PlanModel): string {
 
   const warnings = [
     m.signupOpenUntil
-      ? `<p class="flag">Sign-up is still open until ${esc(deadlineText(m.signupOpenUntil))}. You can make a plan to preview it, but anyone who signs up or changes their answers later won't be in it until you make it again.</p>`
+      ? `<p class="notice-box">Sign-up is still open until ${esc(deadlineText(m.signupOpenUntil))}. You can make a plan to preview it, but anyone who signs up or changes their answers later won't be in it until you make it again.</p>`
       : "",
     p && m.changedSince > 0
-      ? `<p class="flag">${m.changedSince} sign-up${m.changedSince === 1 ? " was" : "s were"} added or changed since this plan was made. Make it again to include ${m.changedSince === 1 ? "it" : "them"}.</p>`
+      ? `<p class="notice-box">${m.changedSince} sign-up${m.changedSince === 1 ? " was" : "s were"} added or changed since this plan was made. Make it again to include ${m.changedSince === 1 ? "it" : "them"}.</p>`
       : "",
   ].join("");
 
@@ -611,7 +622,7 @@ window.setupPerson = (box) => {
     let message = s.name + " is on the invite list.";
     if (box.dataset.field === "self" && s.alreadySignedUp) {
       const warning = s.name + " has already signed up with another email. If that's you, use that same email so your answers are updated instead of added twice.";
-      nodes.push(el("p", "flag", warning));
+      nodes.push(el("p", "notice-box", warning));
       message += " " + warning;
     }
     show(...nodes);
