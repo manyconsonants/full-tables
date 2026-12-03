@@ -191,3 +191,32 @@ test("the event name heads the sign-up form", async () => {
   assert.match(html, /<h1>Sign up for Dept &lt;dinner&gt;<\/h1>/);
   store.saveSettings(before);
 });
+
+test("the same person can't be signed up twice with different emails", async () => {
+  clock = new Date("2027-01-05T12:00");
+  checkReply = '{"possible_self": [], "names": []}';
+  // Ann Lee signed up earlier as ann.personal@x.com. Someone else tries to sign up as Ann Lee.
+  const r = await post([["name", "Ann Lee"], ["selfKey", "ann@dept.x"], ["email", "someone.else@x.com"]]);
+  assert.equal(r.status, 409);
+  assert.match(await r.text(), /Ann Lee has already signed up with another email, so they can&#39;t be signed up again/);
+  assert.equal(store.listResponses().filter((x) => x.selfKey === "ann@dept.x").length, 1);
+  // Typing the name without picking is caught the same way.
+  assert.equal((await post([["name", "ann lee"], ["email", "third@x.com"]])).status, 409);
+  // With her own email, Ann just updates her answers.
+  assert.match(await (await post([["name", "Ann Lee"], ["selfKey", "ann@dept.x"], ["email", "ann.personal@x.com"]])).text(), /Answers updated/);
+});
+
+test("someone picked as a tablemate can still sign up themselves", async () => {
+  clock = new Date("2027-01-05T12:00");
+  checkReply = '{"possible_self": [], "names": []}';
+  // Ann picked Robert Tan earlier; Robert hasn't filled in the form. Now he does, with his own email.
+  const r = await post([["name", "Robert Tan"], ["selfKey", "bob@dept.x"], ["email", "rob.home@x.com"]]);
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /You're signed up/);
+});
+
+test("a name not on the invite list can't be used for yourself", async () => {
+  const r = await post([["name", "Zed Quill"], ["email", "zed@x.com"]]);
+  assert.equal(r.status, 400);
+  assert.match(await r.text(), /Pick your name from the invite list/);
+});

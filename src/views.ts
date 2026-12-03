@@ -627,7 +627,7 @@ window.setupPerson = (box) => {
     const nodes = [el("span", "picked", "✓ On the invite list")];
     let message = s.name + " is on the invite list.";
     if (box.dataset.field === "self" && s.alreadySignedUp) {
-      const warning = s.name + " has already signed up with another email. If that's you, use that same email so your answers are updated instead of added twice.";
+      const warning = s.name + " has already signed up with another email, so they can't be signed up again. If that's you, use that same email to change your answers, or contact the organiser.";
       nodes.push(el("p", "notice-box", warning));
       message += " " + warning;
     }
@@ -651,6 +651,11 @@ window.setupPerson = (box) => {
         const norm = (s) => s.trim().toLowerCase().replace(/\s+/g, " ");
         const exact = list.filter((s) => norm(s.name) === norm(q));
         if (exact.length === 1) return pick(exact[0], false);
+        const self = box.dataset.field === "self";
+        if (list.length === 0 && self) {
+          show(el("span", "hint", "Not on the invite list. Check the spelling, or ask the organiser to add you."));
+          return say("Not on the invite list. Check the spelling, or ask the organiser to add you.");
+        }
         if (list.length === 0) {
           show(el("span", "hint", "Not on the invite list. That's fine, we'll keep what you typed."));
           return say("Not on the invite list. We'll keep what you typed.");
@@ -663,7 +668,7 @@ window.setupPerson = (box) => {
         const wrap = el("div", "choices");
         wrap.setAttribute("role", "group");
         wrap.setAttribute("aria-label", "Suggestions for “" + q + "”");
-        wrap.append(el("span", "hint", shared ? "Which " + q + "?" : "Did you mean:"));
+        wrap.append(el("span", "hint", self ? "Pick your name:" : shared ? "Which " + q + "?" : "Did you mean:"));
         for (const s of list) {
           const b = el("button", "chip", s.name); b.type = "button";
           b.addEventListener("click", () => pick(s, true));
@@ -676,8 +681,9 @@ window.setupPerson = (box) => {
           say(note);
           input.focus();
         });
-        wrap.append(keep);
-        const notes = [more, shared ? "If you don't pick one, we may not be able to seat you together." : ""].filter(Boolean);
+        // Your own name has to come from the list, so there's no "keep" for it.
+        if (!self) wrap.append(keep);
+        const notes = [more, !self && shared ? "If you don't pick one, we may not be able to seat you together." : ""].filter(Boolean);
         show(wrap, ...notes.map((t) => el("p", "hint sugg-note", t)));
         say(list.length + (list.length === 1 ? " suggestion" : " suggestions") + " from the invite list. " + (more ? more + " " : "") + "Press Tab to choose, or keep typing.");
       } catch { if (mine === seq) show(); }

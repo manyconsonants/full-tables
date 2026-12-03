@@ -50,7 +50,11 @@ export function checkSignupForm(
   input: Partial<SignupFormInput>,
   invitees: Map<string, Invitee>,
 ): { ok: true; value: SignupForm } | { ok: false; errors: SignupFormErrors; value: SignupForm } {
-  const self = invitees.get((input.selfKey ?? "").trim());
+  // Your own name must be on the invite list (once there is one). A typed name that exactly matches
+  // one invitee counts as picking them, so the form also works without JavaScript.
+  const typedSelf = tidyName(input.name ?? "").toLowerCase();
+  const sameName = typedSelf ? [...invitees.values()].filter((i) => i.name.toLowerCase() === typedSelf) : [];
+  const self = invitees.get((input.selfKey ?? "").trim()) ?? (sameName.length === 1 ? sameName[0] : undefined);
   const value: SignupForm = {
     name: self ? self.name : tidyName(input.name ?? ""),
     email: (input.email ?? "").trim(),
@@ -62,6 +66,11 @@ export function checkSignupForm(
   const errors: SignupFormErrors = {};
   if (value.name === "") errors.name = "Enter your name.";
   else if (value.name.length > MAX_NAME_LENGTH) errors.name = "That name is too long.";
+  else if (invitees.size > 0 && !value.selfKey) {
+    errors.name = sameName.length > 1
+      ? `More than one ${value.name} is on the invite list. Pick yours from the suggestions, or contact the organiser.`
+      : "Pick your name from the invite list. If you're not on it, ask the organiser to add you.";
+  }
   if (!isValidEmail(value.email)) errors.email = "Enter a valid email address.";
   if (value.want.length > MAX_SIT_WITH) errors.want = `You can name up to ${MAX_SIT_WITH} people (you named ${value.want.length}).`;
   else if (value.want.some((e) => e.typed.length > MAX_NAME_LENGTH)) errors.want = "One of these names is too long.";

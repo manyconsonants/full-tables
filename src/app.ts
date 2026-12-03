@@ -103,6 +103,13 @@ export function createApp(store: Store, opts: AppOptions) {
     if (!result.ok) return send(res, 400, signupFormPage({ form: result.value, errors: result.errors, deadline, hasInvitees, eventName }));
     const form = result.value;
 
+    // Nobody is signed up twice: someone else already filled in the form as this invitee.
+    const selfInvitee = form.selfKey ? invitees.get(form.selfKey) : undefined;
+    if (selfInvitee && signedUpAsOther(selfInvitee, form.email)) {
+      const errors = { name: `${selfInvitee.name} has already signed up with another email, so they can't be signed up again. If that's you, use that same email to change your answers, or contact the organiser.` };
+      return send(res, 409, signupFormPage({ form, errors, deadline, hasInvitees, eventName }));
+    }
+
     // Names kept as typed are quietly matched against people already signed up, for the planner.
     const typed = (es: NameEntry[]) => es.filter((e) => !e.inviteeKey).map((e) => e.typed);
     const others = store.listResponses().filter((r) => r.email !== form.email).map((r) => ({ email: r.email, name: r.name }));
