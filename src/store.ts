@@ -1,0 +1,116 @@
+// SQLite storage for the one event: its settings and its sign-up responses.
+// Responses are kept in their own table, apart from any seating.
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes } from "node:crypto";
+import { type EventSettings, isValidEmail, normaliseEmail } from "./core.ts";
+
+export type Response = {
+  email: string; // normalised; one row per email
+  name: string;
+  wantWith: string[];
+  avoid: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ResponseInput = {
+  email: string;
+  name: string;
+  wantWith?: string[];
+  avoid?: string[];
+};
+
+type ResponseRow = {
+  email: string;
+  name: string;
+  want_with: string;
+  avoid: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export function openStore(path: string) {
+  const db = new DatabaseSync(path);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS event (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      organiser_key TEXT NOT NULL,
+      table_size INTEGER,
+      signup_deadline TEXT,
+      review_deadline TEXT
+    );
+    CREATE TABLE IF NOT EXISTS responses (
+      email TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      want_with TEXT NOT NULL DEFAULT '[]',
+      avoid TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+
+  /** The secret in the organiser link. Created once, on first use. */
+  function organiserKey(): string {
+    const row = db.prepare("SELECT organiser_key FROM event WHERE id = 1").get() as { organiser_key: string } | undefined;
+    if (row) return row.organiser_key;
+    const key = randomBytes(18).toString("base64url");
+    db.prepare("INSERT INTO event (id, organiser_key) VALUES (1, ?)").run(key);
+    return key;
+  }
+
+  function getSettings(): EventSettings | null {
+    const row = db.prepare("SELECT table_size, signup_deadline, review_deadline FROM event WHERE id = 1").get() as
+      | { table_size: number | null; signup_deadline: string | null; review_deadline: string | null }
+      | undefined;
+    if (!row || row.table_size === null || row.signup_deadline === null || row.review_deadline === null) return null;
+    return { tableSize: row.table_size, signupDeadline: row.signup_deadline, reviewDeadline: row.review_deadline };
+  }
+
+  /** Expects settings already checked by validateSettings. */
+  function saveSettings(s: EventSettings): void {
+    organiserKey(); // make sure the event row exists
+    db.prepare("UPDATE event SET table_size = ?, signup_deadline = ?, review_deadline = ? WHERE id = 1").run(
+      s.tableSize,
+      s.signupDeadline,
+      s.reviewDeadline,
+    );
+  }
+
+  /** A second sign-up with the same email updates that person's row instead of adding one. */
+  function upsertResponse(input: ResponseInput, now: Date = new Date()): "added" | "updated" {
+    if (!isValidEmail(input.email)) throw new Error(`Not a valid email: ${input.email}`);
+    const name = input.name.trim();
+    if (name === "") throw new Error("Name is required");
+    const email = normaliseEmail(input.email);
+    const existed = db.prepare("SELECT 1 FROM responses WHERE email = ?").get(email) !== undefined;
+    const ts = now.toISOString();
+    db.prepare(
+      `INSERT INTO responses (email, name, want_with, avoid, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(email) DO UPDATE SET
+         name = excluded.name, want_with = excluded.want_with,
+         avoid = excluded.avoid, updated_at = excluded.updated_at`,
+    ).run(email, name, JSON.stringify(input.wantWith ?? []), JSON.stringify(input.avoid ?? []), ts, ts);
+    return existed ? "updated" : "added";
+  }
+
+  function listResponses(): Response[] {
+    const rows = db.prepare("SELECT * FROM responses ORDER BY created_at, email").all() as ResponseRow[];
+    return rows.map((r) => ({
+      email: r.email,
+      name: r.name,
+      wantWith: JSON.parse(r.want_with),
+      avoid: JSON.parse(r.avoid),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
+  }
+
+  function countResponses(): number {
+    return (db.prepare("SELECT COUNT(*) AS n FROM responses").get() as { n: number }).n;
+  }
+
+  return { organiserKey, getSettings, saveSettings, upsertResponse, listResponses, countResponses, close: () => db.close() };
+}
+
+export type Store = ReturnType<typeof openStore>;
