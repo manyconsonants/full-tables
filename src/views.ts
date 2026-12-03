@@ -45,6 +45,9 @@ const CSS = `
   .num { width:3em; color:var(--muted); }
   .when { white-space:nowrap; }
   .amber { color:var(--amber); }
+  td.names { font-size:.85rem; }
+  td { vertical-align: top; }
+  .scroll { overflow-x:auto; }
   .bad { color:var(--bad); }
   .good { color:var(--good); }
   .bad-flag { background:#fdecea; border-left-color:var(--bad); }
@@ -105,7 +108,7 @@ export function responsesSection(count: string, responses: Response[]): string {
     ${
       responses.length === 0
         ? `<p class="muted">No sign-ups yet.</p>`
-        : `<table><thead><tr><th class="num">#</th><th>Name</th><th>Email</th><th>Signed up</th></tr></thead><tbody>${rows}</tbody></table>`
+        : `<div class="scroll"><table><thead><tr><th class="num">#</th><th>Name</th><th>Email</th><th>Sit with</th><th>Avoid</th><th>Signed up</th></tr></thead><tbody>${rows}</tbody></table></div>`
     }`;
 }
 

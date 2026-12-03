@@ -72,3 +72,23 @@ test("names are escaped", async () => {
   assert.ok(!html.includes("<script>alert"));
   assert.match(html, /&lt;script&gt;/);
 });
+
+test("responses list shows each person's typed names and what they matched", async () => {
+  store.upsertResponse({ email: "rt@example.com", name: "Robert Tan" });
+  store.upsertResponse({
+    email: "al@example.com",
+    name: "Ann Lee",
+    wantWith: ["Bob T", "Robert Tan", "Grace", "Zed"],
+    avoid: ["Cy"],
+    matches: [
+      { typed: "Bob T", kind: "want", status: "matched", matchedEmail: "rt@example.com" },
+      { typed: "Robert Tan", kind: "want", status: "matched", matchedEmail: "rt@example.com" },
+      { typed: "Grace", kind: "want", status: "ambiguous", matchedEmail: null },
+      { typed: "Zed", kind: "want", status: "not_found", matchedEmail: null },
+    ],
+  });
+  const html = await (await fetch(`${page}/responses`)).text();
+  assert.match(html, /Bob T → Robert Tan<br>Robert Tan<br><span class="amber">Grace \(could be several\)<\/span><br><span class="amber">Zed \(not signed up then\)<\/span>/);
+  assert.match(html, /<span class="muted">Cy \(not checked\)<\/span>/);
+  assert.match(html, /<th>Sit with<\/th><th>Avoid<\/th>/);
+});
