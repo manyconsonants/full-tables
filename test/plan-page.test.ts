@@ -55,6 +55,10 @@ test("make plan while sign-up is open: warning, tables, stats, flags", async () 
   assert.match(html, /Table 2/);
   assert.match(html, /Cy Ong \(table \d\) isn&#39;t seated with anyone they asked for: “Grace” could be several people/);
   assert.match(html, /Make plan again/);
+  // Flagged tables are listed near the top with links, and their cards say how many flags they have.
+  assert.match(html, /<h2 id="flags-title">Flags: \d+ flags? at \d+ tables?<\/h2>/);
+  assert.match(html, /<a href="#table-\d">Table \d<\/a>/);
+  assert.match(html, /<span class="badge">\d flags?<\/span>/);
 });
 
 test("new sign-ups after the plan are pointed out, and making it again includes them", async () => {

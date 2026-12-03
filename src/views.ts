@@ -85,6 +85,11 @@ const CSS = `
   .tables section { margin-top:0; }
   ol.seats { margin:0 0 10px; padding-left:1.4em; }
   .table-card .flag { font-size:.85rem; }
+  .badge { display:inline-block; font-size:.75rem; font-weight:600; padding:1px 8px; border-radius:999px; background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber); vertical-align:middle; }
+  .bad-badge { background:#fdecea; color:var(--bad); border-color:var(--bad); }
+  ul.flag-index { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:6px 18px; }
+  ul.flag-index li { white-space:nowrap; }
+  ul.flag-index a { font-weight:600; }
   @media (max-width: 560px) {
     td:nth-child(3), th:nth-child(3), td:nth-child(6), th:nth-child(6) { display:none; }
     .scroll { overflow-x:auto; }
@@ -333,24 +338,49 @@ export function planPage(m: PlanModel): string {
             : `<strong>${pct}%</strong> of the ${p.stats.askers} people who asked for someone sit with at least one of them <span class="muted">(aim ${Math.round(m.aim * 100)}%)</span>${pct < m.aim * 100 ? ` <span class="amber">Below the aim: look through the flagged people before sending.</span>` : ""}`
         }</li>
         <li>Avoid conflicts: <strong class="${p.stats.avoidConflicts > 0 ? "bad" : "good"}">${p.stats.avoidConflicts}</strong>${p.stats.avoidConflicts > 0 ? ` <span class="bad">Must be 0 before sending.</span>` : ""}</li>
-        <li class="muted">Made ${esc(when(m.saved.createdAt))} · ${p.flags.length} ${p.flags.length === 1 ? "flag" : "flags"}</li>
+        <li class="muted">Made ${esc(when(m.saved.createdAt))} · ${p.flags.length ? `<a href="#flags">${p.flags.length} ${p.flags.length === 1 ? "flag" : "flags"}</a>` : "no flags"}</li>
       </ul>`;
+
+    const isConflict = (f: { kind: string }) => f.kind === "avoid_conflict";
+    const flagHtml = (f: { kind: string; text: string }) =>
+      isConflict(f)
+        ? `<p class="flag bad-flag"><strong>Avoid conflict:</strong> ${esc(f.text)}</p>`
+        : `<p class="flag">${esc(f.text)}</p>`;
+    const flagsAt = (n: number) =>
+      p.flags.filter((f) => f.tables.includes(n)).sort((a, b) => Number(isConflict(b)) - Number(isConflict(a)));
+    const countFlags = (n: number) => `${n} ${n === 1 ? "flag" : "flags"}`;
 
     const tables = p.tables
       .map((seats, i) => {
         const n = i + 1;
-        const flags = p.flags.filter((f) => f.tables.includes(n));
+        const flags = flagsAt(n);
+        const badge = flags.length
+          ? ` <span class="badge${flags.some(isConflict) ? " bad-badge" : ""}">${countFlags(flags.length)}</span>`
+          : "";
         return `<section class="table-card" id="table-${n}">
-          <h2>Table ${n} <span class="muted">· ${seats.length} ${seats.length === 1 ? "person" : "people"}</span></h2>
+          <h2>Table ${n} <span class="muted">· ${seats.length} ${seats.length === 1 ? "person" : "people"}</span>${badge}</h2>
           <ol class="seats">${seats.map((s) => `<li>${esc(s.name)}</li>`).join("")}</ol>
-          ${flags.map((f) => `<p class="${f.kind === "avoid_conflict" ? "flag bad-flag" : "flag"}">${esc(f.text)}</p>`).join("")}
+          ${flags.map(flagHtml).join("")}
         </section>`;
       })
       .join("");
 
+    // Which tables have flags, so the organiser can jump to them instead of scrolling all of them.
+    const flagged = p.tables.map((_, i) => ({ n: i + 1, flags: flagsAt(i + 1) })).filter((t) => t.flags.length);
+    const index = flagged.length
+      ? `<section aria-labelledby="flags-title" id="flags">
+        <h2 id="flags-title">Flags: ${countFlags(p.flags.length)} at ${flagged.length} ${flagged.length === 1 ? "table" : "tables"}</h2>
+        <p class="hint">Everyone still has a seat. These are requests that couldn't be fully met. Go to a table:</p>
+        <ul class="flag-index">${flagged
+          .map((t) => `<li><a href="#table-${t.n}"${t.flags.some(isConflict) ? ` class="bad"` : ""}>Table ${t.n}</a> <span class="muted">(${countFlags(t.flags.length)}${t.flags.some(isConflict) ? ", avoid conflict" : ""})</span></li>`)
+          .join("")}</ul>
+      </section>`
+      : "";
+
     planHtml = `
-      ${conflicts.length ? `<section>${conflicts.map((f) => `<p class="flag bad-flag">${esc(f.text)}</p>`).join("")}</section>` : ""}
+      ${conflicts.length ? `<section>${conflicts.map(flagHtml).join("")}</section>` : ""}
       <section>${summary}</section>
+      ${index}
       <div class="tables">${tables}</div>`;
   }
 
