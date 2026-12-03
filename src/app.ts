@@ -86,7 +86,7 @@ export function createApp(store: Store, opts: AppOptions) {
     const q = typeof body.q === "string" ? body.q.slice(0, 100) : "";
     if (!opts.suggester || q.trim().length < 2) return sendJson(res, 200, { suggestions: [] });
     const who = req.socket.remoteAddress ?? "unknown";
-    const { suggestions } = await opts.suggester.suggest(q, store.listInvitees(), { allowAi: allowAi(who) });
+    const { suggestions, total } = await opts.suggester.suggest(q, store.listInvitees(), { allowAi: allowAi(who) });
     const email = typeof body.email === "string" ? body.email : "";
     return sendJson(res, 200, {
       suggestions: suggestions.map((inv) => ({
@@ -94,6 +94,7 @@ export function createApp(store: Store, opts: AppOptions) {
         name: inv.name,
         ...(body.field === "self" ? { alreadySignedUp: signedUpAsOther(inv, email) } : {}),
       })),
+      ...(total ? { total } : {}),
     });
   }
 

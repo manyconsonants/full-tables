@@ -7,8 +7,15 @@ import { extractJson } from "./matcher.ts";
 import type { Invitee } from "./invitees.ts";
 
 export const MAX_SUGGESTIONS = 3;
+/** Up to this many names starting with what was typed are all shown, with no AI. Past it, the AI ranks them. */
+export const MAX_LOCAL = 6;
 
-export type SuggestResult = { suggestions: Invitee[]; source: "none" | "exact" | "local" | "ai" | "fallback" };
+export type SuggestResult = {
+  suggestions: Invitee[];
+  source: "none" | "exact" | "local" | "ai" | "fallback";
+  /** How many invitees start with what was typed, when that's more than are shown (e.g. 11 Graces). */
+  total?: number;
+};
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 const tokens = (s: string) => norm(s).replace(/[.,]/g, " ").split(" ").filter(Boolean);
@@ -87,17 +94,20 @@ export function createSuggester(complete: Complete | null, log: (msg: string) =>
       const rest = local.filter((inv) => !exact.includes(inv));
       return { suggestions: [...exact, ...rest].slice(0, MAX_SUGGESTIONS), source: "exact" };
     }
-    if (local.length >= 1 && local.length <= MAX_SUGGESTIONS) return { suggestions: local, source: "local" };
+    if (local.length >= 1 && local.length <= MAX_LOCAL) return { suggestions: local, source: "local" };
+    // Past MAX_LOCAL, say how many there are so the form can ask for a surname.
+    const total = local.length > MAX_LOCAL ? { total: local.length } : {};
 
     const fallback = (): SuggestResult => ({
       suggestions: local.length > 0 ? local.slice(0, MAX_SUGGESTIONS) : fuzzyMatches(q, invitees),
       source: "fallback",
+      ...total,
     });
     if (!complete || opts.allowAi === false) return fallback();
 
     const byKey = new Map(invitees.map((inv) => [inv.key, inv]));
     const cached = cache.get(q);
-    if (cached) return { suggestions: cached.map((k) => byKey.get(k)).filter((x): x is Invitee => !!x), source: "ai" };
+    if (cached) return { suggestions: cached.map((k) => byKey.get(k)).filter((x): x is Invitee => !!x), source: "ai", ...total };
 
     try {
       const user = JSON.stringify({ typed: typed.trim(), invitees: invitees.map((inv, i) => ({ id: `i${i + 1}`, name: inv.name })) });
@@ -111,7 +121,7 @@ export function createSuggester(complete: Complete | null, log: (msg: string) =>
       }
       const suggestions = picked.slice(0, MAX_SUGGESTIONS);
       cache.set(q, suggestions.map((inv) => inv.key));
-      return { suggestions, source: "ai" };
+      return { suggestions, source: "ai", ...total };
     } catch (err) {
       log(`Name suggestions fell back to spelling search: ${(err as Error).message}`);
       return fallback();

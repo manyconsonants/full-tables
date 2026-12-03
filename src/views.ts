@@ -66,6 +66,8 @@ const CSS = `
   .choices { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .chip { padding:4px 10px; font-size:.85rem; border-radius:999px; background:var(--card); color:var(--accent); border:1px solid var(--accent); align-self:auto; }
   .chip.keep { color:var(--muted); border-color:var(--field-line); }
+  .keep-link { background:none; border:0; padding:4px 2px; font-size:.85rem; color:var(--muted); text-decoration:underline; text-underline-offset:2px; align-self:auto; }
+  .sugg-note { margin:6px 0 0; }
   .picked { color:var(--good); }
   .add-person { align-self:start; padding:6px 12px; font-size:.9rem; }
   td.names { font-size:.85rem; }
@@ -553,24 +555,31 @@ window.setupPerson = (box) => {
           show(el("span", "hint", "Not on the invite list. That's fine, we'll keep what you typed."));
           return say("Not on the invite list. We'll keep what you typed.");
         }
+        // Several people share what was typed (e.g. "Grace"): ask which one, and say what keeping it costs.
+        const first = norm(q).split(" ")[0];
+        const shared = list.length > 1 && list.every((s) => norm(s.name).split(" ").some((w) => w.startsWith(first)));
+        const more = data.total && data.total > list.length
+          ? data.total + " people on the invite list match “" + q + "”. Type a surname to find the right one." : "";
         const wrap = el("div", "choices");
         wrap.setAttribute("role", "group");
         wrap.setAttribute("aria-label", "Suggestions for “" + q + "”");
-        wrap.append(el("span", "hint", "Did you mean:"));
+        wrap.append(el("span", "hint", shared ? "Which " + q + "?" : "Did you mean:"));
         for (const s of list) {
           const b = el("button", "chip", s.name); b.type = "button";
           b.addEventListener("click", () => pick(s, true));
           wrap.append(b);
         }
-        const keep = el("button", "chip keep", "Keep “" + q + "”"); keep.type = "button";
+        const keep = el("button", shared ? "keep-link" : "chip keep", (shared ? "Keep just “" : "Keep “") + q + "”"); keep.type = "button";
         keep.addEventListener("click", () => {
-          show(el("span", "hint", "Keeping “" + q + "”."));
-          say("Keeping “" + q + "”.");
+          const note = shared ? "Keeping “" + q + "”. The organiser may not be able to tell which " + q + " you mean." : "Keeping “" + q + "”.";
+          show(el("span", "hint", note));
+          say(note);
           input.focus();
         });
         wrap.append(keep);
-        show(wrap);
-        say(list.length + (list.length === 1 ? " suggestion" : " suggestions") + " from the invite list. Press Tab to choose, or keep typing.");
+        const notes = [more, shared ? "If you don't pick one, we may not be able to seat you together." : ""].filter(Boolean);
+        show(wrap, ...notes.map((t) => el("p", "hint sugg-note", t)));
+        say(list.length + (list.length === 1 ? " suggestion" : " suggestions") + " from the invite list. " + (more ? more + " " : "") + "Press Tab to choose, or keep typing.");
       } catch { if (mine === seq) show(); }
     }, 500);
   });

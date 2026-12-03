@@ -63,9 +63,24 @@ test("otherwise the AI picks from the list; it sees names and ids only, and answ
   assert.equal(seen.length, 2);
 });
 
-test("too many local matches go to the AI to rank", async () => {
-  const s = createSuggester(async () => '{"matches": ["i6", "i3"]}');
-  assert.deepEqual(names((await s.suggest("ann", list)).suggestions), ["Annie Wong", "Ann Lee"]);
+test("up to 6 names starting with what was typed are all shown, with no AI", async () => {
+  let calls = 0;
+  const s = createSuggester(async () => { calls++; return "{}"; });
+  const r = await s.suggest("ann", list);
+  assert.deepEqual(r, { suggestions: [list[2], list[3], list[4], list[5]], source: "local" });
+  assert.equal(calls, 0);
+});
+
+test("more than 6: the AI ranks them, and the total is reported so the form can ask for a surname", async () => {
+  const graces = ["Lee", "Tan", "Ng", "Wong", "Chan", "Goh", "Lim", "Ong"].map((s) => inv(`Grace ${s}`));
+  const s = createSuggester(async () => '{"matches": ["i4", "i1"]}');
+  const r = await s.suggest("grace", graces);
+  assert.deepEqual(names(r.suggestions), ["Grace Wong", "Grace Lee"]);
+  assert.equal(r.total, 8);
+  const offline = await createSuggester(null).suggest("grace", graces);
+  assert.equal(offline.suggestions.length, 3);
+  assert.equal(offline.total, 8);
+  assert.equal((await createSuggester(null).suggest("grace l", graces)).total, undefined, "no total when all are shown");
 });
 
 test("AI says nobody fits: no suggestions", async () => {
@@ -85,9 +100,10 @@ test("AI failure, no AI, or AI not allowed: spelling-based fallback", async () =
 
   let calls = 0;
   const s = createSuggester(async () => { calls++; return "{}"; });
-  const r2 = await s.suggest("ann", list, { allowAi: false });
+  const r2 = await s.suggest("Grcae Koh", list, { allowAi: false });
   assert.equal(calls, 0);
-  assert.deepEqual(names(r2.suggestions), ["Ann Lee", "Ann Ng", "Anne Koh"]);
+  assert.equal(r2.source, "fallback");
+  assert.equal(r2.suggestions[0].name, "Grace Koh");
 });
 
 test("rate limiter allows N per minute per visitor", () => {

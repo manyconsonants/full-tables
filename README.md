@@ -50,7 +50,7 @@ Suggestions use DeepSeek V4.1 Flash through your OpenCode Go subscription. Witho
 
 4. Run `npm start`. The terminal says whether AI suggestions are on.
 
-Obvious matches (an exact name, or only one or two names starting with what was typed) come back instantly without the AI. Each visitor gets up to 60 AI lookups a minute; past that, suggestions fall back to spelling. The AI sees only names, never emails.
+Obvious matches (an exact name, or up to 6 names starting with what was typed) come back instantly without the AI. Past 6, the AI picks the likeliest 3 and the form says how many match, so the person can type a surname. Each visitor gets up to 60 AI lookups a minute; past that, suggestions fall back to spelling. The AI sees only names, never emails.
 
 ## Try it
 
@@ -64,7 +64,7 @@ This loads the sample invite list (240 people) if none is loaded, then signs up 
 
 Then open the sign-up form and try typing, for example:
 - Your name "Annie Lee": the AI should suggest Ann Lee, and since Ann Lee has signed up, warn you before submitting.
-- Sit with "Bob Tan": the AI should suggest Robert Tan. "Grace" suggests several Graces.
+- Sit with "Bob Tan": the AI should suggest Robert Tan. "Grace" asks "Which Grace?" and says how many Graces are on the list.
 - Sit with someone made up: "Not on the invite list", and what you typed is kept.
 
 To see seating, click **Seating plan** on the organiser page, then **Make plan**. With the sample data you should see 18 tables of 10 and one of 7, and about 84% of people who asked for someone seated with at least one of them. That is below the 90% aim because some sample people typed only a first name, which can't be matched to one person, and some picked colleagues who never signed up.
