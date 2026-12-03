@@ -5,6 +5,7 @@ Seats everyone at a large event into full tables with the people they asked for.
 **Built so far:**
 - Story 1: the organiser sets up the event and watches sign-ups come in.
 - Story 2: attendees sign up with their name and email, and type the names of who they want to sit with and who to avoid. An AI checks each sign-up and tells the person signing up if they may already be signed up, or if a name they typed is unclear or not signed up yet.
+- Story 3: the organiser clicks **Make plan** and everyone is seated at full tables, with groups kept together where they fit and anything unmet flagged with the reason.
 
 ## Run it
 
@@ -53,12 +54,14 @@ Fill the list with sample sign-ups:
 npm run seed
 ```
 
-This adds 187 made-up people with realistic names, some of whom typed tablemates with typos, nicknames or first names only. It then signs 5 of them up again with the same email in capitals. The organiser page should show **187 signed up, 19 tables needed**. Seeded rows skip the AI check.
+This adds 187 made-up people in friend groups of different sizes (two groups of 13, bigger than a table). They typed friends' names with typos, nicknames or first names only. It then signs 5 of them up again with the same email in capitals. The organiser page should show **187 signed up, 19 tables needed**, with each person's requests. Seeded rows record matches the way the AI would, without calling it.
 
 Then open the sign-up form and try, for example:
 - Your name "Annie Lee" with a new email: the check should ask whether you're already "Ann Lee".
 - Sit with "Bob Tan" or "Grace": a clear match, and one that could be several people.
 - Sit with someone made up: flagged as not signed up yet.
+
+To see seating, click **Seating plan** on the organiser page, then **Make plan**. With the sample data you should see 18 tables of 10 and one of 7, the two groups of 13 flagged as split, and about 83% of people who asked for someone seated with at least one of them. That is below the 90% aim because 22 sample people typed only a first name, which can't be matched to one person.
 
 To watch the organiser count update live, leave that page open and run:
 
