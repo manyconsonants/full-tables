@@ -140,3 +140,13 @@ test("organiser page: only the count is announced, the table can be scrolled by 
   assert.match(html, /<nav class="next-steps" aria-label="Next steps">[\s\S]*href="\/signup"[\s\S]*Seating plan/);
   assert.match(html, /<textarea name="csv" id="invite-csv" aria-labelledby="invite-csv-label"/);
 });
+
+test("setup errors are tied to their fields", async () => {
+  const r = await post(`${page}/settings`, { tableSize: "1", signupDeadline: "2027-01-10T18:00", reviewDeadline: "2027-01-12T18:00" });
+  const html = await r.text();
+  assert.match(html, /<title>Error: /);
+  assert.match(html, /<label for="tableSize">People per table<\/label>/);
+  assert.match(html, /id="tableSize" [^>]*aria-describedby="tableSize-error" aria-invalid="true"/);
+  assert.match(html, /<span class="error" id="tableSize-error">[^<]*at least 2/);
+  assert.ok(!/id="signupDeadline" [^>]*aria-invalid/.test(html), "fields without errors aren't marked invalid");
+});

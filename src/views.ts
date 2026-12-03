@@ -104,12 +104,15 @@ ${opts.script ? `<script>${opts.script}</script>` : ""}
 </html>`;
 }
 
-function field(name: string, label: string, type: string, value: string | undefined, error: string | undefined, extra = "") {
-  return `<label class="field${error ? " has-error" : ""}">
-      <span>${label}</span>
-      <input name="${name}" type="${type}" value="${esc(value ?? "")}" ${extra}>
-      ${error ? `<span class="error">${esc(error)}</span>` : ""}
-    </label>`;
+/** A labelled input. Its hint and error are linked to it, and an error marks it invalid. */
+function field(name: string, label: string, type: string, value: string | undefined, error: string | undefined, extra = "", hint = "") {
+  const describedBy = [hint ? `${name}-hint` : "", error ? `${name}-error` : ""].filter(Boolean).join(" ");
+  return `<div class="field${error ? " has-error" : ""}">
+      <label for="${name}">${label}</label>
+      ${hint ? `<span class="hint" id="${name}-hint">${esc(hint)}</span>` : ""}
+      <input name="${name}" type="${type}" value="${esc(value ?? "")}" id="${name}" ${extra}${describedBy ? ` aria-describedby="${describedBy}"` : ""}${error ? ` aria-invalid="true"` : ""}>
+      ${error ? `<span class="error" id="${name}-error">${esc(error)}</span>` : ""}
+    </div>`;
 }
 
 
@@ -274,7 +277,8 @@ export function organiserPage(m: OrganiserModel): string {
     const f = e.target.files[0];
     if (f) document.getElementById("invite-csv").value = await f.text();
   });`;
-  return layout("Full tables: organiser", body, { script });
+  const hasErrors = Object.values(m.errors).some(Boolean);
+  return layout(`${hasErrors ? "Error: " : ""}Full tables: organiser`, body, { script });
 }
 
 // ---------- Seating plan ----------
@@ -401,8 +405,7 @@ export function signupFormPage(m: {
         ${personField("name", "self", self)}
         ${err(m.errors.name)}
       </div>
-      ${field("email", "Your email", "email", m.form.email, m.errors.email, 'autocomplete="email" required')}
-      <p class="hint" style="margin:-10px 0 0">Only used to update your answers and to tell you your table.</p>
+      ${field("email", "Your email", "email", m.form.email, m.errors.email, 'autocomplete="email" required', "Only used to update your answers and to tell you your table.")}
       <div class="field${m.errors.want ? " has-error" : ""}">
         <span>Who do you want to sit with?</span>
         <span class="hint">Optional, up to ${MAX_SIT_WITH} people.${m.hasInvitees ? " As you type, we suggest names from the invite list; pick one or keep what you typed." : ""}</span>
