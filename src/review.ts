@@ -125,6 +125,21 @@ export function movePerson(w: Working, person: Seat, to: number | "remove"): { w
   };
 }
 
+/**
+ * Each person's overall change from the move log: where they started and where they ended up.
+ * Moves that cancel out (19 → 1, then 1 → 19) leave nothing; 19 → 1 then 1 → 2 is just 19 → 2.
+ * Most recently moved first.
+ */
+export function netChanges(log: SeatChange[]): SeatChange[] {
+  const byPerson = new Map<string, SeatChange>();
+  for (const c of log) {
+    const prev = byPerson.get(c.email);
+    byPerson.delete(c.email); // re-insert so the most recently moved ends up last
+    byPerson.set(c.email, { email: c.email, name: c.name, from: prev ? prev.from : c.from, to: c.to });
+  }
+  return [...byPerson.values()].filter((c) => c.from !== c.to).reverse();
+}
+
 /** What stops the final plan going out, and what the organiser should know first. */
 export function finalSendCheck(c: TableCheck, m: { openRequests: number; windowOpenUntil: string | null }): SendCheck {
   const blockers: string[] = [];

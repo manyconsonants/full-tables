@@ -2,7 +2,7 @@
 // and sending the final plan.
 import { esc, layout } from "./views.ts";
 import type { ChangeRequest, OutboxMessage } from "./store.ts";
-import type { SeatChange, SendCheck, TableCheck, Working } from "./review.ts";
+import { netChanges, type SeatChange, type SendCheck, type TableCheck, type Working } from "./review.ts";
 import { deadlineWords } from "./messages.ts";
 
 const when = (iso: string) =>
@@ -177,11 +177,13 @@ function tablesSection(m: ReviewModel): string {
   return `${unseated}${removed}<h2 class="spaced">${locked ? "Final tables" : "Tables"}</h2><div class="tables">${cards}</div>`;
 }
 
+/** Each person's overall change since the first plan; moves that cancel out aren't shown. */
 function logSection(m: ReviewModel): string {
-  if (m.log.length === 0) return "";
+  const changes = netChanges(m.log);
+  if (changes.length === 0) return "";
   return `<section id="log"><h2>Changes made by hand</h2>
     <p class="muted">Everyone listed here ${m.finalAt ? "was" : "will be"} told their new table, or that they're no longer on the plan.</p>
-    <ul class="plain">${m.log.slice().reverse().map((l) => `<li><span class="muted when">${esc(when(l.at))}</span> ${esc(l.name)}: ${tableName(l.from)} → ${l.to === null ? "removed" : `table ${l.to}`}</li>`).join("")}</ul>
+    <ul class="plain">${changes.map((c) => `<li>${esc(c.name)}: ${tableName(c.from)} → ${c.to === null ? "removed" : `table ${c.to}`}</li>`).join("")}</ul>
   </section>`;
 }
 

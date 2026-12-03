@@ -100,7 +100,8 @@ test("a late sign-up must be seated before the final plan; removing someone is l
   assert.match(html, /Changes made by hand/);
   assert.match(html, /Cy: table \d → removed/);
   assert.match(html, /Eve: no table → table \d/);
-  assert.match(html, /Bo: table \d → table \d/);
+  assert.doesNotMatch(html, /Bo: table/, "Bo was moved there and back, so no change is shown");
+  assert.doesNotMatch(html, /<span class="muted when">/, "no timestamps in the changes list");
   assert.doesNotMatch(html, /disabled>Send final plan/);
   assert.equal(store.listSeatLog().length, 4, "Bo there and back, Cy removed, Eve seated");
 });

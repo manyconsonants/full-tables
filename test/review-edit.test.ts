@@ -146,3 +146,15 @@ test("final message punctuation reads cleanly, and a change they asked for isn't
   assert.match(m.body, /You asked: "Could I sit with Grace\?" We've made that change\./);
   assert.match(m.body, /You asked: "Table 1"\. Sorry, we couldn't do that: No room\. Your table/);
 });
+
+test("net changes: moves that cancel out disappear, chains collapse to start and end", async () => {
+  const { netChanges } = await import("../src/review.ts");
+  const c = (name: string, from: number | null, to: number | null) => ({ email: `${name}@x.com`, name, from, to });
+  assert.deepEqual(netChanges([c("Daniel", 19, 1), c("Daniel", 1, 19)]), [], "there and back");
+  assert.deepEqual(netChanges([c("Daniel", 19, 1), c("Daniel", 1, 2)]), [c("Daniel", 19, 2)]);
+  assert.deepEqual(
+    netChanges([c("Ann", 3, 4), c("Eve", null, 5), c("Cy", 2, null), c("Ann", 4, 6), c("Cy", null, 2)]),
+    [c("Ann", 3, 6), c("Eve", null, 5)],
+    "Cy removed then put back is no change; most recently moved first",
+  );
+});
