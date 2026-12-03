@@ -59,6 +59,11 @@ test("make plan while sign-up is open: warning, tables, stats, flags", async () 
   assert.match(html, /<h2 id="flags-title">Flags: \d+ flags? at \d+ tables?<\/h2>/);
   assert.match(html, /<a href="#table-\d">Table \d<\/a>/);
   assert.match(html, /<span class="badge">\d flags?<\/span>/);
+  // Each table is drawn as its seats (decorative; the text says the same), and flags are grouped by kind.
+  assert.match(html, /<svg class="table-drawing"[^>]*aria-hidden="true"/);
+  assert.match(html, /2 people · 8 empty seats/);
+  assert.match(html, /<summary><strong>Not seated with anyone they asked for<\/strong> <span class="count-pill">\d+<\/span><\/summary>/);
+  assert.match(html, /<li class="flagged">Cy Ong<span class="sr-only"> \(flagged\)<\/span><\/li>/);
 });
 
 test("new sign-ups after the plan are pointed out, and making it again includes them", async () => {

@@ -94,9 +94,28 @@ const CSS = `
   .table-card .flag { font-size:.85rem; }
   .badge { display:inline-block; font-size:.75rem; font-weight:600; padding:1px 8px; border-radius:999px; background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber); vertical-align:middle; }
   .bad-badge { background:#fdecea; color:var(--bad); border-color:var(--bad); }
-  ul.flag-index { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:6px 18px; }
-  ul.flag-index li { white-space:nowrap; }
-  ul.flag-index a { font-weight:600; }
+  .table-head { display:flex; gap:14px; align-items:center; margin-bottom:10px; }
+  .table-head h2 { margin:0; }
+  .table-head p { margin:0 0 4px; font-size:.9rem; }
+  .table-drawing { flex:none; }
+  .table-drawing .top { fill:var(--bg); stroke:var(--line); }
+  .table-drawing text { font:600 15px system-ui, sans-serif; fill:var(--ink); }
+  .seat.taken { fill:var(--accent); }
+  .seat.empty { fill:var(--card); stroke:var(--field-line); stroke-dasharray:2 2; }
+  .seat.flagged { fill:var(--amber); }
+  .seat.conflict { fill:var(--bad); }
+  ol.seats li.flagged::after, ol.seats li.conflict::after { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--amber); margin-left:8px; vertical-align:middle; }
+  ol.seats li.conflict::after { background:var(--bad); }
+  .back { margin:8px 0 0; font-size:.85rem; }
+  .flag-group { border-top:1px solid var(--line); padding:10px 0; }
+  .flag-group:last-child { padding-bottom:0; }
+  .flag-group summary { cursor:pointer; }
+  .flag-group .hint { margin:6px 0; }
+  .bad-group summary strong { color:var(--bad); }
+  .count-pill { display:inline-block; min-width:1.8em; text-align:center; font-size:.8rem; font-weight:600; padding:0 6px; border-radius:999px; background:var(--bg); border:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  ul.flag-list { margin:0; padding-left:1.2em; font-size:.9rem; }
+  ul.flag-list li { padding:3px 0; }
+  ul.flag-list a { font-weight:600; white-space:nowrap; }
   @media (max-width: 560px) {
     td:nth-child(3), th:nth-child(3), td:nth-child(6), th:nth-child(6) { display:none; }
     .scroll { overflow-x:auto; }
@@ -349,8 +368,9 @@ export function planPage(m: PlanModel): string {
         <li class="muted">Made ${esc(when(m.saved.createdAt))} · ${p.flags.length ? `<a href="#flags">${p.flags.length} ${p.flags.length === 1 ? "flag" : "flags"}</a>` : "no flags"}</li>
       </ul>`;
 
-    const isConflict = (f: { kind: string }) => f.kind === "avoid_conflict";
-    const flagHtml = (f: { kind: string; text: string }) =>
+    type F = Plan["flags"][number];
+    const isConflict = (f: F) => f.kind === "avoid_conflict";
+    const flagHtml = (f: F) =>
       isConflict(f)
         ? `<p class="flag bad-flag"><strong>Avoid conflict:</strong> ${esc(f.text)}</p>`
         : `<p class="flag">${esc(f.text)}</p>`;
@@ -358,30 +378,85 @@ export function planPage(m: PlanModel): string {
       p.flags.filter((f) => f.tables.includes(n)).sort((a, b) => Number(isConflict(b)) - Number(isConflict(a)));
     const countFlags = (n: number) => `${n} ${n === 1 ? "flag" : "flags"}`;
 
+    // Which seat a flag is about. Flags name the person at the start ("Ann Lee (table 3) …");
+    // an avoid conflict names both people. Group splits are about the whole group, so mark nobody.
+    const seatState = (name: string, flags: F[]): "conflict" | "flagged" | "" => {
+      if (flags.some((f) => isConflict(f) && f.text.includes(name))) return "conflict";
+      if (flags.some((f) => f.kind !== "split" && (f.text.startsWith(`${name} (`) || f.text.includes(`${name} <`)))) return "flagged";
+      return "";
+    };
+
+    /** A round table with one dot per seat: filled, empty, flagged (amber) or in an avoid conflict (red). */
+    const tableDrawing = (n: number, states: string[]) => {
+      const size = p.tableSize;
+      const dots = Array.from({ length: size }, (_, k) => {
+        const a = (2 * Math.PI * k) / size - Math.PI / 2;
+        const x = (40 + 31 * Math.cos(a)).toFixed(1);
+        const y = (40 + 31 * Math.sin(a)).toFixed(1);
+        const state = k < states.length ? states[k] || "taken" : "empty";
+        return `<circle class="seat ${state}" cx="${x}" cy="${y}" r="6.5"/>`;
+      }).join("");
+      return `<svg class="table-drawing" viewBox="0 0 80 80" width="80" height="80" aria-hidden="true" focusable="false">
+            <circle class="top" cx="40" cy="40" r="20"/>${dots}
+            <text x="40" y="40" dominant-baseline="central" text-anchor="middle">${n}</text>
+          </svg>`;
+    };
+
     const tables = p.tables
       .map((seats, i) => {
         const n = i + 1;
         const flags = flagsAt(n);
+        const states = seats.map((s) => seatState(s.name, flags));
+        const conflict = flags.some(isConflict);
         const badge = flags.length
-          ? ` <span class="badge${flags.some(isConflict) ? " bad-badge" : ""}">${countFlags(flags.length)}</span>`
+          ? ` <span class="badge${conflict ? " bad-badge" : ""}">${conflict ? "Avoid conflict · " : ""}${countFlags(flags.length)}</span>`
           : "";
-        return `<section class="table-card" id="table-${n}">
-          <h2>Table ${n} <span class="muted">· ${seats.length} ${seats.length === 1 ? "person" : "people"}</span>${badge}</h2>
-          <ol class="seats">${seats.map((s) => `<li>${esc(s.name)}</li>`).join("")}</ol>
+        const empty = p.tableSize - seats.length;
+        return `<section class="table-card" id="table-${n}" aria-labelledby="table-${n}-title">
+          <div class="table-head">
+            ${tableDrawing(n, states)}
+            <div>
+              <h2 id="table-${n}-title">Table ${n}</h2>
+              <p class="muted">${seats.length} ${seats.length === 1 ? "person" : "people"}${empty > 0 ? ` · ${empty} empty ${empty === 1 ? "seat" : "seats"}` : " · full"}</p>
+              ${badge}
+            </div>
+          </div>
+          <ol class="seats">${seats
+            .map((s, k) => `<li${states[k] ? ` class="${states[k]}"` : ""}>${esc(s.name)}${states[k] === "conflict" ? `<span class="sr-only"> (avoid conflict)</span>` : states[k] ? `<span class="sr-only"> (flagged)</span>` : ""}</li>`)
+            .join("")}</ol>
           ${flags.map(flagHtml).join("")}
+          ${flags.length ? `<p class="back"><a href="#flags">Back to all flags</a></p>` : ""}
         </section>`;
       })
       .join("");
 
-    // Which tables have flags, so the organiser can jump to them instead of scrolling all of them.
-    const flagged = p.tables.map((_, i) => ({ n: i + 1, flags: flagsAt(i + 1) })).filter((t) => t.flags.length);
-    const index = flagged.length
+    // Flags grouped by what kind of problem they are, worst first, each linking to its table.
+    const groups: { title: string; hint: string; test: (f: F) => boolean; open?: boolean }[] = [
+      { title: "Seated with someone they asked to avoid", hint: "Must be fixed before sending.", test: isConflict, open: true },
+      { title: "Not seated with anyone they asked for", hint: "Most need a look before sending.", test: (f) => f.kind === "unmet" && f.text.includes("isn't seated with anyone"), open: true },
+      { title: "Groups split across tables", hint: "The group was bigger than a table, or didn't fit.", test: (f) => f.kind === "split" },
+      { title: "Some of their requests not met", hint: "They sit with at least one person they asked for.", test: (f) => f.kind === "unmet" && !f.text.includes("isn't seated with anyone") },
+      { title: "Avoid names that couldn't be checked", hint: "The name could be several people, so the avoid check can't see it.", test: (f) => f.kind === "avoid_unmatched" },
+      { title: "Possible repeat sign-ups", hint: "Two emails signed up as the same invitee.", test: (f) => f.kind === "duplicate" },
+    ];
+    const tableLinks = (f: F) => f.tables.map((t) => `<a href="#table-${t}">Table ${t}</a>`).join(", ");
+    const groupHtml = groups
+      .map((g) => ({ ...g, items: p.flags.filter(g.test).sort((a, b) => (a.tables[0] ?? 0) - (b.tables[0] ?? 0)) }))
+      .filter((g) => g.items.length)
+      .map(
+        (g) => `<details class="flag-group${g.title.startsWith("Seated with") ? " bad-group" : ""}"${g.open ? " open" : ""}>
+          <summary><strong>${g.title}</strong> <span class="count-pill">${g.items.length}</span></summary>
+          <p class="hint">${g.hint}</p>
+          <ul class="flag-list">${g.items.map((f) => `<li>${tableLinks(f)}: ${esc(f.text)}</li>`).join("")}</ul>
+        </details>`,
+      )
+      .join("");
+    const flaggedTables = new Set(p.flags.flatMap((f) => f.tables)).size;
+    const index = p.flags.length
       ? `<section aria-labelledby="flags-title" id="flags">
-        <h2 id="flags-title">Flags: ${countFlags(p.flags.length)} at ${flagged.length} ${flagged.length === 1 ? "table" : "tables"}</h2>
-        <p class="hint">Everyone still has a seat. These are requests that couldn't be fully met. Go to a table:</p>
-        <ul class="flag-index">${flagged
-          .map((t) => `<li><a href="#table-${t.n}"${t.flags.some(isConflict) ? ` class="bad"` : ""}>Table ${t.n}</a> <span class="muted">(${countFlags(t.flags.length)}${t.flags.some(isConflict) ? ", avoid conflict" : ""})</span></li>`)
-          .join("")}</ul>
+        <h2 id="flags-title">Flags: ${countFlags(p.flags.length)} at ${flaggedTables} ${flaggedTables === 1 ? "table" : "tables"}</h2>
+        <p class="hint">Everyone still has a seat. These are requests that couldn't be fully met, worst first.</p>
+        ${groupHtml}
       </section>`
       : "";
 
