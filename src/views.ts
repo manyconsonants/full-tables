@@ -15,7 +15,11 @@ const deadlineText = (local: string) =>
   new Date(local).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 const CSS = `
-  :root { --ink:#1d2330; --muted:#69707d; --line:#e2e5ea; --bg:#f7f8fa; --card:#fff; --accent:#2457c5; --bad:#b42318; --good:#1a7f45; --amber:#9a5b00; --amber-bg:#fff6e5; }
+  :root { --ink:#1d2330; --muted:#69707d; --line:#e2e5ea; --bg:#f7f8fa; --card:#fff; --accent:#2457c5; --bad:#b42318; --good:#1a7f45; --amber:#9a5b00; --amber-bg:#fff6e5; --field-line:#868d98; }
+  a { color:var(--accent); }
+  :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  button:focus-visible { outline-color:var(--ink); }
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
   * { box-sizing: border-box; }
   body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
   main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
@@ -27,7 +31,7 @@ const CSS = `
   form.grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; align-items:start; }
   form.stack { display:flex; flex-direction:column; gap:16px; }
   .field { display:flex; flex-direction:column; gap:4px; font-size:.9rem; }
-  .field input, .field textarea { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+  .field input, .field textarea { font:inherit; padding:8px 10px; border:1px solid var(--field-line); border-radius:6px; }
   .field textarea { min-height: 7.5em; resize: vertical; }
   .hint { color:var(--muted); font-size:.85rem; }
   .has-error input, .has-error textarea { border-color: var(--bad); }
@@ -48,14 +52,14 @@ const CSS = `
   .amber { color:var(--amber); }
   .people { display:flex; flex-direction:column; gap:10px; }
   .person { display:flex; flex-direction:column; gap:4px; }
-  .person input[type=text] { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+  .person input[type=text] { font:inherit; padding:8px 10px; border:1px solid var(--field-line); border-radius:6px; }
   .has-error .person input[type=text] { border-color: var(--bad); }
   .sugg:empty { display:none; }
   .sugg { font-size:.85rem; }
   .sugg .flag { margin:6px 0 0; }
   .choices { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .chip { padding:4px 10px; font-size:.85rem; border-radius:999px; background:var(--card); color:var(--accent); border:1px solid var(--accent); align-self:auto; }
-  .chip.keep { color:var(--muted); border-color:var(--line); }
+  .chip.keep { color:var(--muted); border-color:var(--field-line); }
   .picked { color:var(--good); }
   .add-person { align-self:start; padding:6px 12px; font-size:.9rem; }
   td.names { font-size:.85rem; }
