@@ -60,14 +60,15 @@ export function finalPlanMessage(m: {
   requests: { status: "open" | "done" | "not_possible"; reason: string | null; text: string }[];
 }): OutgoingMessage {
   const lines = [`Hi ${m.name},`, "", `Here's your final table. ${tableLine(m.seating)}`];
+  const asked = m.requests.some((r) => r.status === "done");
   if (m.firstTable !== null && m.firstTable !== m.seating.table) {
-    lines.push("", `Your table has changed from table ${m.firstTable} to table ${m.seating.table}. If you didn't expect that, reply and we'll look into it.`);
+    lines.push("", `Your table has changed from table ${m.firstTable} to table ${m.seating.table}.${asked ? "" : " If you didn't expect that, reply and we'll look into it."}`);
   }
+  const stop = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
   for (const r of m.requests) {
-    if (r.status === "done") lines.push("", `You asked: "${r.text}". We've made that change.`);
-    if (r.status === "not_possible") {
-      lines.push("", `You asked: "${r.text}". Sorry, we couldn't do that${r.reason ? `: ${r.reason}` : "."}${r.reason && !/[.!?]$/.test(r.reason) ? "." : ""} Your table is as above.`);
-    }
+    const quoted = /[.!?]$/.test(r.text) ? `You asked: "${r.text}"` : `You asked: "${r.text}".`;
+    if (r.status === "done") lines.push("", `${quoted} We've made that change.`);
+    if (r.status === "not_possible") lines.push("", `${quoted} Sorry, we couldn't do that${r.reason ? `: ${stop(r.reason)}` : "."} Your table is as above.`);
   }
   lines.push("", "This is the final plan. See you there!");
   return { kind: "final", email: m.email, subject: `Your final table: table ${m.seating.table}`, body: lines.join("\n") };

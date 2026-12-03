@@ -124,3 +124,14 @@ test("someone removed is told, not dropped silently", () => {
   assert.match(m.body, /no longer on the seating plan/);
   assert.match(m.body, /If that's a mistake, reply/);
 });
+
+test("final message punctuation reads cleanly, and a change they asked for isn't questioned", () => {
+  const m = finalPlanMessage({
+    email: "a", name: "Ann", seating: { table: 5, tablemates: [] }, firstTable: 2,
+    requests: [{ status: "done", reason: null, text: "Could I sit with Grace?" }, { status: "not_possible", reason: "No room.", text: "Table 1" }],
+  });
+  assert.match(m.body, /changed from table 2 to table 5\.\n/);
+  assert.doesNotMatch(m.body, /didn't expect/);
+  assert.match(m.body, /You asked: "Could I sit with Grace\?" We've made that change\./);
+  assert.match(m.body, /You asked: "Table 1"\. Sorry, we couldn't do that: No room\. Your table/);
+});
