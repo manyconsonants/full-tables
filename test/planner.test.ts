@@ -135,3 +135,44 @@ test("200 people with requests plan quickly and keep the aim", () => {
   assert.equal(plan.tables.flat().length, 200);
   assert.ok(plan.stats.satisfied / plan.stats.askers >= 0.9, `${plan.stats.satisfied}/${plan.stats.askers}`);
 });
+
+test("picked names link through the invite list, even when the friend signed up later", () => {
+  const invitees = [
+    { key: "bob@dept.x", name: "Robert Tan", email: "bob@dept.x" },
+    { key: "name:cy ong", name: "Cy Ong", email: null },
+    { key: "name:dee lim", name: "Dee Lim", email: null },
+    { key: "name:no show", name: "No Show", email: null },
+  ];
+  const picked = (typed: string, key: string, kind: "want" | "avoid" = "want"): NameMatch => ({ typed, kind, status: "picked", matchedEmail: null, inviteeKey: key });
+  const people: PlanPerson[] = [
+    // Ann picked Robert before he signed up, Cy, and someone who never signed up.
+    { email: "ann@x", name: "Ann Lee", wantWith: ["Robert Tan", "Cy Ong", "No Show"], avoid: ["Dee Lim"],
+      matches: [picked("Robert Tan", "bob@dept.x"), picked("Cy Ong", "name:cy ong"), picked("No Show", "name:no show"), picked("Dee Lim", "name:dee lim", "avoid")] },
+    // Robert signed up with his department email but typed his own name: linked by email.
+    { email: "bob@dept.x", name: "Bob", wantWith: [], avoid: [], matches: [] },
+    // Cy picked themselves.
+    { email: "cy.home@x", name: "Cy Ong", selfKey: "name:cy ong", wantWith: [], avoid: [], matches: [] },
+    // Dee didn't pick, but is the only sign-up with exactly that name.
+    { email: "dee@x", name: "Dee Lim", wantWith: [], avoid: [], matches: [] },
+    ...loners(10, 6),
+  ];
+  const plan = makePlan(people, 5, { invitees });
+  const t = (e: string) => plan.tables.findIndex((tb) => tb.some((s) => s.email === e));
+  assert.equal(t("ann@x"), t("bob@dept.x"));
+  assert.equal(t("ann@x"), t("cy.home@x"));
+  assert.notEqual(t("ann@x"), t("dee@x"), "avoid via the invite list is respected");
+  assert.equal(plan.stats.satisfied, 1);
+  const unmet = plan.flags.find((f) => f.kind === "unmet")!.text;
+  assert.match(unmet, /“No Show” hasn't signed up/);
+  assert.ok(!plan.flags.some((f) => f.kind === "avoid_unmatched"), "picked avoids need no flag");
+});
+
+test("two sign-ups picking the same invitee as themselves are flagged", () => {
+  const invitees = [{ key: "name:ann lee", name: "Ann Lee", email: null }];
+  const people: PlanPerson[] = [
+    { email: "ann1@x", name: "Ann Lee", selfKey: "name:ann lee", wantWith: [], avoid: [], matches: [] },
+    { email: "ann2@x", name: "Ann Lee", selfKey: "name:ann lee", wantWith: [], avoid: [], matches: [] },
+  ];
+  const f = makePlan(people, 10, { invitees }).flags.find((x) => x.kind === "duplicate")!;
+  assert.match(f.text, /Ann Lee <ann1@x> \(table 1\) and Ann Lee <ann2@x> \(table 1\) both signed up as Ann Lee/);
+});

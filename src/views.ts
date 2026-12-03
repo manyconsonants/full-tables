@@ -1,7 +1,7 @@
 import { MAX_AVOID, MAX_SIT_WITH, type EventSettings, type SettingsInput } from "./core.ts";
 import type { NameEntry, SignupForm, SignupFormErrors } from "./signup.ts";
 import type { Response } from "./store.ts";
-import type { Plan } from "./planner.ts";
+import { type Plan, resolveInvitees } from "./planner.ts";
 import type { Invitee } from "./invitees.ts";
 
 export function esc(s: string): string {
@@ -103,12 +103,17 @@ function field(name: string, label: string, type: string, value: string | undefi
 // ---------- Organiser ----------
 
 /** Typed names with what each matched to at sign-up, e.g. "Bob T → Robert Tan", "Grace (could be several)". */
-function typedNames(r: Response, kind: "want" | "avoid", nameOf: Map<string, string>): string {
+function typedNames(r: Response, kind: "want" | "avoid", nameOf: Map<string, string>, inviteeEmail: Map<string, string>): string {
   const typed = kind === "want" ? r.wantWith : r.avoid;
   if (typed.length === 0) return `<span class="muted">-</span>`;
   return typed
     .map((t) => {
       const m = r.matches.find((x) => x.kind === kind && x.typed.toLowerCase() === t.toLowerCase());
+      if (m?.status === "picked" && m.inviteeKey) {
+        return inviteeEmail.has(m.inviteeKey)
+          ? `${esc(t)} <span class="picked" title="Picked from the invite list">✓</span>`
+          : `${esc(t)} <span class="muted">(not signed up)</span>`;
+      }
       if (m?.status === "matched" && m.matchedEmail) {
         const name = nameOf.get(m.matchedEmail);
         if (!name) return `<span class="amber">${esc(t)} (no longer signed up)</span>`;
@@ -121,12 +126,13 @@ function typedNames(r: Response, kind: "want" | "avoid", nameOf: Map<string, str
     .join("<br>");
 }
 
-export function responsesSection(count: string, responses: Response[]): string {
+export function responsesSection(count: string, responses: Response[], invitees: Invitee[] = []): string {
   const nameOf = new Map(responses.map((r) => [r.email, r.name]));
+  const inviteeEmail = resolveInvitees(responses, invitees).emailOf;
   const rows = responses
     .map(
       (r, i) => `<tr><td class="num">${i + 1}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td>
-        <td class="names">${typedNames(r, "want", nameOf)}</td><td class="names">${typedNames(r, "avoid", nameOf)}</td>
+        <td class="names">${typedNames(r, "want", nameOf, inviteeEmail)}</td><td class="names">${typedNames(r, "avoid", nameOf, inviteeEmail)}</td>
         <td class="when">${esc(when(r.createdAt))}${r.updatedAt !== r.createdAt ? ` <span class="muted">(updated ${esc(when(r.updatedAt))})</span>` : ""}</td></tr>`,
     )
     .join("");
@@ -194,7 +200,7 @@ export function organiserPage(m: OrganiserModel): string {
 
   <section>
     <h2>Responses</h2>
-    <div id="responses" aria-live="polite">${responsesSection(m.count, m.responses)}</div>
+    <div id="responses" aria-live="polite">${responsesSection(m.count, m.responses, m.invitees)}</div>
   </section>`;
   // Keep the count and list live without touching the setup form.
   const script = `setInterval(async () => {

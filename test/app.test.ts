@@ -112,3 +112,21 @@ test("organiser uploads the invite list as CSV text; bad files don't replace it"
 
   assert.equal((await fetch(`${origin}/organiser/wrong/invitees`, { method: "POST", body: "csv=Name%0AX" })).status, 404);
 });
+
+test("responses list marks picked names, and picked people who haven't signed up", async () => {
+  store.replaceInvitees([
+    { key: "name:robert tan", name: "Robert Tan", email: null },
+    { key: "name:no show", name: "No Show", email: null },
+  ]);
+  store.upsertResponse({
+    email: "pk@example.com",
+    name: "Picker",
+    wantWith: ["Robert Tan", "No Show"],
+    matches: [
+      { typed: "Robert Tan", kind: "want", status: "picked", matchedEmail: null, inviteeKey: "name:robert tan" },
+      { typed: "No Show", kind: "want", status: "picked", matchedEmail: null, inviteeKey: "name:no show" },
+    ],
+  });
+  const html = await (await fetch(`${page}/responses`)).text();
+  assert.match(html, /Robert Tan <span class="picked" title="Picked from the invite list">✓<\/span><br>No Show <span class="muted">\(not signed up\)<\/span>/);
+});

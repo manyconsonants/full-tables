@@ -5,14 +5,17 @@
 //   table that holds the remainder.
 // - Priorities: (1) nobody sits with someone they asked to avoid, (2) as many people as possible
 //   sit with at least one person they asked for, (3) as many requests as possible are met.
-// - Only names matched to exactly one person at sign-up count as requests.
+// - A request counts when it points to one person who has signed up: either a name picked from
+//   the invite list (that invitee signed up), or a typed name the AI matched at sign-up.
 // - A group is everyone linked by a request in either direction. Split groups and unmet
 //   requests are flagged with the reason.
+import type { Invitee } from "./invitees.ts";
 import type { NameMatch } from "./store.ts";
 
 export type PlanPerson = {
   email: string;
   name: string;
+  selfKey?: string | null; // the invitee they picked as themselves
   wantWith: string[]; // as typed
   avoid: string[]; // as typed
   matches: NameMatch[];
@@ -21,7 +24,7 @@ export type PlanPerson = {
 export type Seat = { email: string; name: string };
 
 export type Flag = {
-  kind: "avoid_conflict" | "split" | "unmet" | "avoid_unmatched";
+  kind: "avoid_conflict" | "split" | "unmet" | "avoid_unmatched" | "duplicate";
   text: string;
   tables: number[]; // 1-based table numbers involved
 };
@@ -53,17 +56,49 @@ function findMatch(p: PlanPerson, typed: string, kind: "want" | "avoid"): NameMa
   return p.matches.find((m) => m.kind === kind && m.typed.toLowerCase() === t);
 }
 
-export function makePlan(people: PlanPerson[], tableSize: number): Plan {
+/**
+ * Which signed-up person (by email) each invitee is: someone who picked them as themselves,
+ * else someone who signed up with the invitee's email, else the one sign-up with exactly
+ * their name that didn't pick anyone. Also lists invitees more than one person picked.
+ */
+export function resolveInvitees(
+  people: Pick<PlanPerson, "email" | "name" | "selfKey">[],
+  invitees: Invitee[],
+): { emailOf: Map<string, string>; duplicates: { invitee: Invitee; emails: string[] }[] } {
+  const emailOf = new Map<string, string>();
+  const duplicates: { invitee: Invitee; emails: string[] }[] = [];
+  const byEmail = new Map(people.map((p) => [p.email, p]));
+  for (const inv of invitees) {
+    const picked = people.filter((p) => p.selfKey === inv.key);
+    if (picked.length > 1) duplicates.push({ invitee: inv, emails: picked.map((p) => p.email) });
+    if (picked.length > 0) { emailOf.set(inv.key, picked[0].email); continue; }
+    if (inv.email && byEmail.has(inv.email)) { emailOf.set(inv.key, inv.email); continue; }
+    const sameName = people.filter((p) => !p.selfKey && p.name.toLowerCase() === inv.name.toLowerCase());
+    if (sameName.length === 1) emailOf.set(inv.key, sameName[0].email);
+  }
+  return { emailOf, duplicates };
+}
+
+export function makePlan(people: PlanPerson[], tableSize: number, opts: { invitees?: Invitee[] } = {}): Plan {
   const n = people.length;
   const idx = new Map(people.map((p, i) => [p.email, i]));
+  const { emailOf, duplicates } = resolveInvitees(people, opts.invitees ?? []);
+
+  /** The signed-up person a name points to, if any. */
+  const personFor = (m: NameMatch | undefined): number | undefined => {
+    if (m?.status === "picked" && m.inviteeKey) {
+      const e = emailOf.get(m.inviteeKey);
+      return e ? idx.get(e) : undefined;
+    }
+    return m?.status === "matched" && m.matchedEmail ? idx.get(m.matchedEmail) : undefined;
+  };
 
   // Resolved requests and avoids, as indexes.
   const resolve = (p: PlanPerson, i: number, kind: "want" | "avoid") => {
     const typed = kind === "want" ? p.wantWith : p.avoid;
     const out = new Set<number>();
     for (const t of typed) {
-      const m = findMatch(p, t, kind);
-      const j = m?.status === "matched" && m.matchedEmail ? idx.get(m.matchedEmail) : undefined;
+      const j = personFor(findMatch(p, t, kind));
       if (j !== undefined && j !== i) out.add(j);
     }
     return [...out];
@@ -234,8 +269,8 @@ export function makePlan(people: PlanPerson[], tableSize: number): Plan {
       else if (m.status === "not_found") reasons.push(`${q(typed)} hadn't signed up when they asked`);
       else if (m.status === "ambiguous") reasons.push(`${q(typed)} could be several people`);
       else {
-        const j = m.matchedEmail ? idx.get(m.matchedEmail) : undefined;
-        if (j === undefined) reasons.push(`${q(typed)} is no longer signed up`);
+        const j = personFor(m);
+        if (j === undefined) reasons.push(m.status === "picked" ? `${q(typed)} hasn't signed up` : `${q(typed)} is no longer signed up`);
         else if (j !== v && tableOf[j] !== tableOf[v]) reasons.push(`${q(typed)} (${people[j].name}) is at table ${tno(j)}`);
       }
     }
@@ -249,7 +284,8 @@ export function makePlan(people: PlanPerson[], tableSize: number): Plan {
     }
     for (const typed of p.avoid) {
       const m = findMatch(p, typed, "avoid");
-      if (m?.status !== "matched" || !m.matchedEmail || !idx.has(m.matchedEmail)) {
+      // A picked or matched person who isn't attending needs no check; an unclear name does.
+      if (!m || m.status === "ambiguous" || m.status === "not_found" || m.status === "unchecked") {
         flags.push({
           kind: "avoid_unmatched",
           text: `${p.name} (table ${tno(v)}) asked to avoid ${q(typed)}, but that name couldn't be matched to one person, so it can't be checked.`,
@@ -258,6 +294,16 @@ export function makePlan(people: PlanPerson[], tableSize: number): Plan {
       }
     }
   });
+
+  // Two sign-ups that both picked the same invitee as themselves: probably a repeat sign-up.
+  for (const d of duplicates) {
+    const vs = d.emails.map((e) => idx.get(e)!).filter((v) => v !== undefined);
+    flags.push({
+      kind: "duplicate",
+      text: `${vs.map((v) => `${people[v].name} <${people[v].email}> (table ${tno(v)})`).join(" and ")} both signed up as ${d.invitee.name}. One may be a repeat sign-up.`,
+      tables: [...new Set(vs.map(tno))],
+    });
+  }
 
   return {
     tableSize,

@@ -182,7 +182,7 @@ export function createApp(store: Store, opts: AppOptions) {
     // The page polls this to keep the count and list live without reloading the form.
     if (req.method === "GET" && sub === "/responses") {
       const v = view();
-      return send(res, 200, responsesSection(v.count, v.responses));
+      return send(res, 200, responsesSection(v.count, v.responses, v.invitees));
     }
 
     if (sub === "/plan" && req.method === "GET") {
@@ -205,7 +205,7 @@ export function createApp(store: Store, opts: AppOptions) {
     if (sub === "/plan" && req.method === "POST") {
       const settings = store.getSettings();
       const responses = store.listResponses();
-      if (settings && responses.length > 0) store.savePlan(makePlan(responses, settings.tableSize), now());
+      if (settings && responses.length > 0) store.savePlan(makePlan(responses, settings.tableSize, { invitees: store.listInvitees() }), now());
       return redirect(res, `${base}/plan`);
     }
 
